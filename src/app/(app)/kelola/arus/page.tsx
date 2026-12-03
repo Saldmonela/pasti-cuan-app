@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { IconArrowDownLeft, IconArrowUpRight } from "@tabler/icons-react";
 import { BackBar, describedBy, Field, KhususPengelola, Sheet, StatusBanners } from "@/components/ui";
-import { cariSaranArus, jenisDariArah, pilihAnggotaAwal, pilihPermintaanAwal } from "@/lib/arus-matching";
+import { cariSaranArus, jenisDariArah, pilihAnggotaAwal, pilihPermintaanAwal, selesaiManualTanpaArus } from "@/lib/arus-matching";
 import { angka, ringkasAlamat, tanggal, usd, waktu } from "@/lib/format";
 import { ms } from "@/lib/onchain";
 import { mintaSelesai, tanggalEfektifArus, useStore } from "@/lib/store";
@@ -46,6 +46,16 @@ export default function Arus() {
   const menunggu = data.permintaan.filter((p) => p.status === "menunggu");
 
   const saran = (a: ArusOnchain) => cariSaranArus(a, menunggu, data.anggota, tol, arusBelum);
+  // Setoran/penarikan yang terlanjur ditandai selesai manual (tanpa transfer) di sekitar waktu transfer ini.
+  const selesaiManual = (a: ArusOnchain) =>
+    data.permintaan
+      .filter(
+        (p) =>
+          p.jenis === jenisDariArah(a.arah) &&
+          selesaiManualTanpaArus(p, arus) &&
+          Math.abs(ms(p.diprosesPada ?? p.dibuatPada) - ms(a.waktu)) <= 48 * 60 * 60 * 1000,
+      )
+      .sort((x, y) => (x.dibuatPada < y.dibuatPada ? 1 : -1));
 
   const daftar = [...arus]
     .filter((a) => f === "semua" || (f === "belum" ? a.status === "belum" : a.status !== "belum"))
@@ -55,7 +65,9 @@ export default function Arus() {
   function mulai(a: ArusOnchain, m: Mode) {
     setBuka(a);
     setMode(m);
-    setPid(pilihPermintaanAwal(a, menunggu, data.anggota, tol, arusBelum));
+    const manual = selesaiManual(a);
+    const adaMenunggu = menunggu.some((p) => p.jenis === jenisDariArah(a.arah));
+    setPid(pilihPermintaanAwal(a, menunggu, data.anggota, tol, arusBelum) || (!adaMenunggu && manual.length === 1 ? manual[0].id : ""));
     // transfer lain ke/dari alamat yang sama ikut dicocokkan (contoh: 1 USDC + 730,51 USDC)
     setIkut(
       arus
@@ -71,23 +83,11 @@ export default function Arus() {
   const lain = buka ? arus.filter((x) => x.id !== buka.id && x.status === "belum" && x.arah === buka.arah) : [];
   const ids = buka ? [buka.id, ...ikut] : [];
   const total = arus.filter((x) => ids.includes(x.id)).reduce((t, x) => t + x.nilaiUsd, 0);
-  const pPilih = menunggu.find((p) => p.id === pid);
-  const selisih = pPilih ? Math.abs(total - pPilih.jumlahUsd) / pPilih.jumlahUsd > tol / 100 : false;
   const calon = buka ? menunggu.filter((p) => p.jenis === jenisDariArah(buka.arah)) : [];
-  const permintaanTertaut = new Set(arus.map((x) => x.permintaanId).filter(Boolean));
-  const selesaiTanpaArus = buka
-    ? data.permintaan
-        .filter(
-          (p) =>
-            p.status === "selesai" &&
-            p.sumber === "app" &&
-            p.jenis === jenisDariArah(buka.arah) &&
-            !p.titikNilaiId &&
-            !permintaanTertaut.has(p.id) &&
-            Math.abs(ms(p.diprosesPada ?? p.dibuatPada) - ms(buka.waktu)) <= 48 * 60 * 60 * 1000,
-        )
-        .sort((a, b) => (a.dibuatPada < b.dibuatPada ? 1 : -1))
-    : [];
+  const selesaiTanpaArus = buka ? selesaiManual(buka) : [];
+  const pPilih = [...calon, ...selesaiTanpaArus].find((p) => p.id === pid);
+  const pilihManual = pPilih?.status === "selesai";
+  const selisih = pPilih ? Math.abs(total - pPilih.jumlahUsd) / pPilih.jumlahUsd > tol / 100 : false;
   const saranId = new Set(buka ? saran(buka).map((s) => s.p.id) : []);
 
   async function simpan() {
@@ -305,38 +305,34 @@ export default function Arus() {
             {mode === "cocok" && (
               <div className="field">
                 <span className="flabel" id="p-l">Permintaan</span>
-                {calon.length === 0 ? (
+                {selesaiTanpaArus.length > 0 && (
+                  <div className="banner warn" style={{ marginBottom: 8 }}>
+                    <p>
+                      Ada {buka.arah === "masuk" ? "setoran" : "penarikan"} yang ditandai selesai manual tanpa tertaut transfer. Kalau transfer ini
+                      miliknya, pilih di bawah: waktu efektifnya pindah ke waktu transfer dan jumlahnya ikut transfer. Jangan pilih &ldquo;Buat
+                      permintaan untuk anggota&rdquo; agar tidak tercatat dobel.
+                    </p>
+                  </div>
+                )}
+                {calon.length === 0 && selesaiTanpaArus.length === 0 ? (
                   <div style={{ display: "grid", gap: 8 }}>
-                    {selesaiTanpaArus.length > 0 && (
-                      <div className="banner warn">
-                        <p>
-                          Sudah ada {buka.arah === "masuk" ? "setoran" : "penarikan"} yang ditandai selesai manual tanpa tertaut transfer (
-                          <b>
-                            {nama(selesaiTanpaArus[0].anggotaId)} {usd(selesaiTanpaArus[0].jumlahFinalUsd ?? selesaiTanpaArus[0].jumlahUsd)}
-                          </b>
-                          ). Jangan pilih &ldquo;Buat permintaan untuk anggota&rdquo; agar tidak tercatat dobel.
-                        </p>
-                      </div>
-                    )}
                     <p className="note">
                       Belum ada {buka.arah === "masuk" ? "setoran" : "penarikan"} yang menunggu.
                       {buka.arah === "masuk"
                         ? ' Pilih "Buat permintaan untuk anggota" jika ini setoran, atau "Hadiah / reward" jika ini hadiah/insentif protokol.'
                         : ' Pilih "Buat permintaan untuk anggota" jika belum ada permintaan.'}
                     </p>
-                    {selesaiTanpaArus.length === 0 && (
-                      <button
-                        type="button"
-                        className="btn ton sm"
-                        style={{ justifySelf: "start" }}
-                        onClick={() => {
-                          setMode("buat");
-                          setErr({});
-                        }}
-                      >
-                        Pindah ke Buat permintaan
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn ton sm"
+                      style={{ justifySelf: "start" }}
+                      onClick={() => {
+                        setMode("buat");
+                        setErr({});
+                      }}
+                    >
+                      Pindah ke Buat permintaan
+                    </button>
                   </div>
                 ) : (
                   <ul className="menu" role="radiogroup" aria-labelledby="p-l">
@@ -357,10 +353,28 @@ export default function Arus() {
                           </label>
                         </li>
                       ))}
+                    {selesaiTanpaArus.map((p) => (
+                      <li key={p.id}>
+                        <label className="check" style={{ minHeight: 44, alignItems: "center" }}>
+                          <input type="radio" name="pid" checked={pid === p.id} onChange={() => { setPid(p.id); setErr({}); }} />
+                          <span>
+                            {nama(p.anggotaId)} · {usd(p.jumlahFinalUsd ?? p.jumlahUsd)} <span className="chip belum">Selesai manual</span>
+                            <span className="mu" style={{ display: "block", fontSize: 12 }}>
+                              Efektif {p.waktuEfektif ? waktu(p.waktuEfektif) : tanggal(p.tanggalEfektif!)}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
                   </ul>
                 )}
                 {err.pid && <p className="ferr" role="alert">{err.pid}</p>}
-                {pPilih && <p className="hint">Total transfer {usd(total)} · permintaan {usd(pPilih.jumlahUsd)}.</p>}
+                {pPilih && (
+                  <p className="hint">
+                    Total transfer {usd(total)} · permintaan {usd(pPilih.jumlahUsd)}.
+                    {pilihManual && ` Jumlah final berubah dari ${usd(pPilih.jumlahFinalUsd ?? pPilih.jumlahUsd)} menjadi ${usd(total)}.`}
+                  </p>
+                )}
               </div>
             )}
             {mode === "cocok" && selisih && (
@@ -429,12 +443,14 @@ export default function Arus() {
                 type="button"
                 className="btn pri"
                 onClick={simpan}
-                disabled={offline || sedangSimpan || (mode === "cocok" && calon.length === 0)}
+                disabled={offline || sedangSimpan || (mode === "cocok" && calon.length === 0 && selesaiTanpaArus.length === 0)}
               >
                 {sedangSimpan
                   ? "Menyimpan…"
                   : mode === "cocok"
-                    ? "Cocokkan"
+                    ? pilihManual
+                      ? "Tautkan"
+                      : "Cocokkan"
                     : mode === "buat"
                       ? "Buat dan cocokkan"
                       : "Simpan tanda"}

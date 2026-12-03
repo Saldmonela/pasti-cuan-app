@@ -2,7 +2,7 @@
 // Store aplikasi Pasti Cuan: otomatis memakai Supabase + API Route Handlers di server/production,
 // dan fallback ke data contoh localStorage khusus saat build preview statis (`NEXT_PUBLIC_PROTOTYPE_MODE=1`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { batasMenitSebelumTransfer, validasiTanggalEfektifManual } from "./arus-matching";
+import { batasMenitSebelumTransfer, selesaiManualTanpaArus, validasiTanggalEfektifManual } from "./arus-matching";
 import { hitungPool, seriRentang, terapkanLive, type HasilPool, type Seri } from "./engine";
 import { isSolanaAddress, selisihHari, tambahHari, tanggal, usd, waktu, wibIso } from "./format";
 import { isoWib, MENIT, ms, msSnapshot, MULAI_BACA, semuaTitik, titikEstimasi, titikTerakhir, type TitikNilai } from "./onchain";
@@ -525,9 +525,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
 
       let p: Permintaan;
+      let tautUlang = false;
       if (a.status === "dicocokkan") {
         const ada = data.permintaan.find((x) => x.id === a.permintaanId);
-        if (!ada || ada.status !== "menunggu") return { ok: false, pesan: "Permintaan ini sudah diproses. Muat ulang daftar." };
+        tautUlang = !!ada && selesaiManualTanpaArus(ada, data.arus);
+        if (!ada || (ada.status !== "menunggu" && !tautUlang)) return { ok: false, pesan: "Permintaan ini sudah diproses. Muat ulang daftar." };
         if (ada.jenis !== jenis) return { ok: false, pesan: `Transfer ${arah} hanya bisa dicocokkan dengan ${arah === "masuk" ? "setoran" : "penarikan"}.` };
         const selisih = (Math.abs(totalRounded - ada.jumlahUsd) / ada.jumlahUsd) * 100;
         if (selisih > data.pengaturan.toleransiCocokPersen && !a.alasanSelisih?.trim()) {
@@ -536,6 +538,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         p = {
           ...ada,
           status: "selesai",
+          tanggalEfektif: undefined,
           waktuEfektif: waktuTransfer,
           titikNilaiId: titikRef.id,
           jumlahFinalUsd: totalRounded,
@@ -577,10 +580,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const nextArus = data.arus.map((x) =>
         ids.includes(x.id) ? { ...x, status: "dicocokkan" as const, permintaanId: p.id, alasanSelisih, ...ditandai } : x,
       );
-      if (jenis === "tarik") {
+      if (jenis === "tarik" || tautUlang) {
         const uji = hitungPool(data.anggota, data.snapshots, nextPermintaan, data.pengaturan, nextArus, titik);
         if (uji.lebihBayar.some((x) => x.permintaanId === p.id)) {
           return { ok: false, pesan: `Jumlah transfer ${usd(totalRounded)} melebihi nilai bersih ${nm} saat transfer terjadi.` };
+        }
+        const sudah = new Set(
+          tautUlang ? hitungPool(data.anggota, data.snapshots, data.permintaan, data.pengaturan, data.arus, titik).lebihBayar.map((x) => x.permintaanId) : [],
+        );
+        if (tautUlang && uji.lebihBayar.some((x) => !sudah.has(x.permintaanId))) {
+          return { ok: false, pesan: "Menautkan transfer ini membuat penarikan lain melebihi nilai bersih saat itu." };
         }
       }
 
@@ -591,9 +600,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           permintaan: a.status === "buat" ? [...d.permintaan, p] : d.permintaan.map((x) => (x.id === p.id ? p : x)),
           arus: d.arus.map((x) => (ids.includes(x.id) ? { ...x, status: "dicocokkan", permintaanId: p.id, alasanSelisih, ...ditandai } : x)),
         }),
-        { tabel: "arus", aksi: "update", ringkasan: `${a.status === "buat" ? "Membuat permintaan dan mencocokkan" : "Mencocokkan"} transfer ${kapan} (${usd(totalRounded)}) dengan ${label} (efektif waktu transfer).`, nilaiLama: "belum", nilaiBaru: "dicocokkan" },
+        { tabel: "arus", aksi: "update", ringkasan: `${a.status === "buat" ? "Membuat permintaan dan mencocokkan" : tautUlang ? "Menautkan" : "Mencocokkan"} transfer ${kapan} (${usd(totalRounded)}) dengan ${label}${tautUlang ? " yang tadinya selesai manual" : ""} (efektif waktu transfer).`, nilaiLama: "belum", nilaiBaru: "dicocokkan" },
       );
-      return { ok: true, nilai: `Transfer ${kapan} dicocokkan dengan ${label} (efektif waktu transfer).` };
+      return {
+        ok: true,
+        nilai: tautUlang
+          ? `Transfer ${kapan} ditautkan ke ${label} yang tadinya selesai manual. Sekarang efektif pada waktu transfer.`
+          : `Transfer ${kapan} dicocokkan dengan ${label} (efektif waktu transfer).`,
+      };
     },
 
     async batalTandai(id) {

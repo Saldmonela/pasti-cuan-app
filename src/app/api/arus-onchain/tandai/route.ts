@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { batasMenitSebelumTransfer } from "@/lib/arus-matching";
+import { batasMenitSebelumTransfer, selesaiManualTanpaArus } from "@/lib/arus-matching";
 import { hitungPool } from "@/lib/engine";
 import { tanggal as fmtTanggal, usd, waktu as fmtWaktu, wibIso } from "@/lib/format";
 import { ms, msSnapshot } from "@/lib/onchain";
@@ -121,10 +121,15 @@ export async function POST(request: Request) {
 
     let permintaanId = body.permintaan_id;
     let anggotaId = body.anggota_id;
+    // Permintaan yang terlanjur ditandai selesai manual tanpa transfer boleh ditautkan ke transfernya.
+    let tautUlang = false;
+    let alasanLama: string | undefined;
 
     if (body.status === "dicocokkan") {
       const ada = ctx.permintaan.find((x) => x.id === permintaanId);
-      if (!ada || ada.status !== "menunggu") {
+      tautUlang = !!ada && selesaiManualTanpaArus(ada, ctx.arusAll);
+      alasanLama = ada?.alasan;
+      if (!ada || (ada.status !== "menunggu" && !tautUlang)) {
         throw new ApiError(409, "KONFLIK", "Permintaan ini sudah diproses. Muat ulang daftar.");
       }
       if (ada.jenis !== jenis) {
@@ -179,7 +184,7 @@ export async function POST(request: Request) {
         dibuatPada: nowIso,
       },
     ];
-    if (jenis === "tarik") {
+    if (jenis === "tarik" || tautUlang) {
       const simArus = ctx.arusAll.map((a) =>
         ids.includes(a.id) ? { ...a, status: "dicocokkan" as const, permintaanId: idUji } : a,
       );
@@ -190,6 +195,17 @@ export async function POST(request: Request) {
           "ATURAN_BISNIS",
           `Jumlah transfer ${usd(totalUsd)} melebihi nilai bersih ${nm} saat transfer terjadi.`,
         );
+      }
+      if (tautUlang) {
+        const awal = hitungPool(ctx.anggota, ctx.snapshots, ctx.permintaan, ctx.pengaturan, ctx.arusAll, ctx.titik);
+        const sudah = new Set(awal.lebihBayar.map((x) => x.permintaanId));
+        if (uji.lebihBayar.some((x) => !sudah.has(x.permintaanId))) {
+          throw new ApiError(
+            422,
+            "ATURAN_BISNIS",
+            "Menautkan transfer ini membuat penarikan lain melebihi nilai bersih saat itu. Hubungi admin untuk koreksi data.",
+          );
+        }
       }
     }
 
@@ -217,21 +233,26 @@ export async function POST(request: Request) {
       if (crErr || !created) throw new ApiError(400, "VALIDASI", crErr?.message ?? "Gagal membuat permintaan.");
       permintaanId = created.id;
     } else {
-      const { error: upErr } = await admin
+      const ubah = admin
         .from("permintaan")
         .update({
           status: "selesai",
+          ...(tautUlang ? { tanggal_efektif: null } : {}),
           waktu_efektif: waktuTransfer,
           titik_nilai_id: titikRefId,
           jumlah_final_usd: totalUsd,
           bukti_transaksi: bukti,
-          alasan: alasanSelisih ?? null,
+          alasan: alasanSelisih ?? alasanLama ?? null,
           diproses_oleh: member.id,
           diproses_pada: nowIso,
         })
-        .eq("id", permintaanId!)
-        .eq("status", "menunggu");
+        .eq("id", permintaanId!);
+      const { data: diubah, error: upErr } = await (tautUlang
+        ? ubah.eq("status", "selesai").is("titik_nilai_id", null)
+        : ubah.eq("status", "menunggu")
+      ).select("id");
       if (upErr) throw new ApiError(409, "KONFLIK", upErr.message);
+      if (!diubah?.length) throw new ApiError(409, "KONFLIK", "Permintaan ini sudah diproses. Muat ulang daftar.");
     }
 
     const { error: arusErr } = await admin
@@ -249,7 +270,12 @@ export async function POST(request: Request) {
     if (arusErr) throw new ApiError(409, "KONFLIK", arusErr.message);
 
     const label = `${jenis === "setor" ? "setoran" : "penarikan"} ${nm} ${usd(totalUsd)}`;
-    return NextResponse.json({ ok: true, pesan: `Transfer ${kapan} dicocokkan dengan ${label} (efektif waktu transfer).` });
+    return NextResponse.json({
+      ok: true,
+      pesan: tautUlang
+        ? `Transfer ${kapan} ditautkan ke ${label} yang tadinya selesai manual. Sekarang efektif pada waktu transfer.`
+        : `Transfer ${kapan} dicocokkan dengan ${label} (efektif waktu transfer).`,
+    });
   } catch (err) {
     return jsonError(err);
   }

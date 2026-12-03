@@ -81,6 +81,14 @@ export function pilihPermintaanAwal(
   return calon.length === 1 ? calon[0].id : "";
 }
 
+/**
+ * Permintaan yang ditandai selesai manual (efektif snapshot) dan belum tertaut transfer onchain mana pun.
+ * Transfer yang datang belakangan boleh ditautkan ke permintaan ini; waktu efektifnya pindah ke waktu transfer.
+ */
+export function selesaiManualTanpaArus(p: Permintaan, arus: ArusOnchain[]): boolean {
+  return p.status === "selesai" && p.sumber === "app" && !p.titikNilaiId && !arus.some((a) => a.permintaanId === p.id);
+}
+
 /** Pilih anggota awal untuk mode "Buat permintaan untuk anggota". */
 export function pilihAnggotaAwal(a: ArusOnchain, menunggu: Permintaan[], anggota: Anggota[]): string {
   const lawan = a.alamatLawan.trim();

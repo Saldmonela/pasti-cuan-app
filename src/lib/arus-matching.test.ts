@@ -6,6 +6,7 @@ import {
   ekstrakAlamatLawan,
   pilihAnggotaAwal,
   pilihPermintaanAwal,
+  selesaiManualTanpaArus,
   SOL_MINT_ADDR,
   USDC_MINT_ADDR,
   validasiTanggalEfektifManual,
@@ -377,5 +378,44 @@ describe("batas menit titik acuan & alur penuh tarik -> cocokkan -> selesai", ()
         "08:00",
       ),
     ).toBeNull();
+  });
+});
+
+describe("tautkan transfer ke permintaan yang terlanjur selesai manual", () => {
+  const manual: Permintaan = {
+    id: "p_rezki",
+    anggotaId: "rezki",
+    jenis: "setor",
+    jumlahUsd: 132.87,
+    status: "selesai",
+    tanggalEfektif: "2026-12-03",
+    waktuEfektif: "2026-12-03T08:00:00+07:00",
+    jumlahFinalUsd: 132.87,
+    sumber: "app",
+    dibuatPada: "2026-12-03T10:00:00+07:00",
+  };
+  const arus: ArusOnchain = {
+    id: "a1",
+    signature: "sig1",
+    urutan: 0,
+    waktu: "2026-12-03T13:20:00+07:00",
+    arah: "masuk",
+    token: SOL_MINT_ADDR,
+    simbol: "SOL",
+    jumlah: 1.9723,
+    nilaiUsd: 134.3,
+    alamatLawan: "DqZ3Dn1VAgMMsqdQS7YXtXzTa2Yh9W2ZYA9zdBBfDPAn",
+    status: "belum",
+  };
+
+  it("menerima setoran selesai manual yang belum tertaut transfer", () => {
+    expect(selesaiManualTanpaArus(manual, [arus])).toBe(true);
+  });
+
+  it("menolak bila sudah tertaut transfer, bernilai titik onchain, masih menunggu, atau hasil impor", () => {
+    expect(selesaiManualTanpaArus(manual, [{ ...arus, status: "dicocokkan", permintaanId: manual.id }])).toBe(false);
+    expect(selesaiManualTanpaArus({ ...manual, titikNilaiId: 5 }, [])).toBe(false);
+    expect(selesaiManualTanpaArus({ ...manual, status: "menunggu" }, [])).toBe(false);
+    expect(selesaiManualTanpaArus({ ...manual, sumber: "impor" }, [])).toBe(false);
   });
 });
