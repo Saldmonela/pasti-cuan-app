@@ -21,12 +21,14 @@ import id.pasticuan.wallet.data.remote.PosisiResponse
 import id.pasticuan.wallet.data.remote.SnapshotCreateRequest
 import id.pasticuan.wallet.data.remote.SnapshotPatchRequest
 import id.pasticuan.wallet.data.repository.PastiCuanRepository
+import id.pasticuan.wallet.domain.engine.KursEngine
 import id.pasticuan.wallet.domain.engine.OnchainSimulator
 import id.pasticuan.wallet.domain.engine.PoolEngine
 import id.pasticuan.wallet.domain.engine.SeedData
 import id.pasticuan.wallet.domain.model.Anggota
 import id.pasticuan.wallet.domain.model.ArahArus
 import id.pasticuan.wallet.domain.model.ArusOnchain
+import id.pasticuan.wallet.domain.model.DataKurs
 import id.pasticuan.wallet.domain.model.DataPool
 import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.Jenis
@@ -85,6 +87,9 @@ enum class AppRoute {
         get() = this != SETOR && this != TARIK
 }
 
+private const val UMUR_KURS_MS = 3_600_000L
+private const val JEDA_GAGAL_KURS_MS = 5 * 60_000L
+
 data class AppUiState(
     val siap: Boolean = false,
     val isSimulasiMode: Boolean = false,
@@ -103,6 +108,10 @@ data class AppUiState(
     val modeTema: ModeTema = ModeTema.SISTEM,
     val kaca: PengaturanKaca = PengaturanKaca(),
     val fitur: FiturTambahan = FiturTambahan(),
+    /** Kurs rupiah terakhir dari /api/kurs atau simpanan perangkat (BR-26). */
+    val kurs: DataKurs? = null,
+    /** Kurs belum pernah berhasil diambil dan tidak ada simpanan. */
+    val kursGagal: Boolean = false,
     val data: DataPool? = null,
     val titik: List<TitikNilai> = emptyList(),
     val resmi: PoolEngine.HasilPool? = null,
@@ -113,6 +122,9 @@ data class AppUiState(
     val tampilkanFps: Boolean = false
 ) {
     val saya: Anggota? get() = data?.anggota?.firstOrNull { it.id == sayaId }
+    /** Kurs untuk padanan rupiah di kartu grafik; mode simulasi memakai kurs contoh tanpa server. */
+    val kursTampil: DataKurs?
+        get() = if (!fitur.rupiah) null else if (isSimulasiMode) KursEngine.KURS_CONTOH else kurs
     val menunggu: List<Permintaan>
         get() = data?.permintaan?.filter { it.status == StatusPermintaan.MENUNGGU } ?: emptyList()
     val arusBelum: List<ArusOnchain>
@@ -151,10 +163,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var pollingJob: Job? = null
     private var lastFetchAtMs: Long = 0L
     private var isForeground: Boolean = true
+    private var kursDiambilMs: Long = 0L
+    private var kursJob: Job? = null
 
     init {
         val (savedSatuan, savedTema, savedKaca) = localStore.loadUiPreferences()
         _state.update { it.copy(modeSatuan = savedSatuan, modeTema = savedTema, kaca = savedKaca, fitur = localStore.loadFiturTambahan()) }
+        repository.loadCachedKurs()?.let { (kurs, pada) ->
+            kursDiambilMs = pada
+            _state.update { it.copy(kurs = kurs) }
+        }
 
         if (repository.isLiveConfigured) {
             mulaiModeLive()
@@ -381,6 +399,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             is ApiResult.Ok -> {
                 lastFetchAtMs = System.currentTimeMillis()
                 terapkanPayloadLive(res.data, offline = false)
+                segarkanKurs()
             }
             is ApiResult.Err -> {
                 if (res.statusCode == 401 || res.statusCode == 403) {
@@ -570,6 +589,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val updated = transform(cur.fitur)
             localStore.saveFiturTambahan(updated)
             cur.copy(fitur = updated)
+        }
+        segarkanKurs()
+    }
+
+    /** Ambil kurs rupiah paling sering 1 jam sekali, hanya bila fiturnya aktif & mode live (BR-26). */
+    private fun segarkanKurs() {
+        val cur = _state.value
+        if (!cur.fitur.rupiah || cur.isSimulasiMode || !repository.isLiveConfigured || !repository.hasSession()) return
+        if (kursJob?.isActive == true || System.currentTimeMillis() - kursDiambilMs < UMUR_KURS_MS) return
+        kursJob = viewModelScope.launch {
+            when (val res = repository.fetchKurs()) {
+                is ApiResult.Ok -> {
+                    kursDiambilMs = System.currentTimeMillis()
+                    _state.update { it.copy(kurs = res.data, kursGagal = false) }
+                }
+                is ApiResult.Err -> {
+                    // tetap pakai simpanan bila ada; coba lagi setelah jeda singkat
+                    kursDiambilMs = System.currentTimeMillis() - UMUR_KURS_MS + JEDA_GAGAL_KURS_MS
+                    _state.update { it.copy(kursGagal = it.kurs == null) }
+                }
+            }
         }
     }
 

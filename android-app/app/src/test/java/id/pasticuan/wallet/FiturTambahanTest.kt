@@ -85,7 +85,7 @@ class FiturTambahanTest {
         val p = awal + tarik("tk1", "salman", "2026-11-11", 50.0)
         assertEquals(listOf(Rentang.JAM_24, Rentang.HARI_7, Rentang.SETORAN_TERAKHIR, Rentang.SEMUA), PoolEngine.opsiRentang(p, "salman"))
         assertEquals(
-            listOf(Rentang.JAM_24, Rentang.HARI_7, Rentang.SETORAN_TERAKHIR, Rentang.TARIK_TERAKHIR, Rentang.SEMUA),
+            listOf(Rentang.JAM_24, Rentang.HARI_7, Rentang.TARIK_TERAKHIR, Rentang.SEMUA),
             PoolEngine.opsiRentang(p, "salman", true)
         )
         assertFalse(Rentang.TARIK_TERAKHIR in PoolEngine.opsiRentang(p, "rezki", true))

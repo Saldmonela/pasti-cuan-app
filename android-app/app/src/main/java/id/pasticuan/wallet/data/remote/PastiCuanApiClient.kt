@@ -1,6 +1,7 @@
 package id.pasticuan.wallet.data.remote
 
 import android.net.Uri
+import id.pasticuan.wallet.domain.model.DataKurs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -118,6 +119,12 @@ class PastiCuanApiClient(
     suspend fun getPosisiRaw(accessToken: String): ApiResult<Pair<PosisiResponse, String>> =
         executeRaw("GET", "/api/posisi", accessToken, bodyJson = null) { raw ->
             json.decodeFromString<PosisiResponse>(raw) to raw
+        }
+
+    /** Kurs USD→IDR harian untuk fitur "Nilai dalam rupiah" (BR-26). */
+    suspend fun getKurs(accessToken: String): ApiResult<Pair<DataKurs, String>> =
+        executeRaw("GET", "/api/kurs", accessToken, bodyJson = null) { raw ->
+            json.decodeFromString<DataKurs>(raw) to raw
         }
 
     suspend fun ajukanPermintaan(accessToken: String, body: PermintaanCreateRequest): ApiResult<Unit> =

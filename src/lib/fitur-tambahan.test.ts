@@ -67,7 +67,9 @@ describe("rentang Tarik Terakhir (BR-25 a)", () => {
     expect(opsiRentang(d.permintaan, "salman", true)).not.toContain("Tarik Terakhir");
     d.permintaan.push(tarik("tk1", "salman", "2026-11-11", 50));
     expect(opsiRentang(d.permintaan, "salman")).toEqual(["24J", "7H", "Setoran Terakhir", "Semua"]);
-    expect(opsiRentang(d.permintaan, "salman", true)).toEqual(["24J", "7H", "Setoran Terakhir", "Tarik Terakhir", "Semua"]);
+    // maksimal 4 tombol: Sejak Tarik menggantikan Sejak Setor (NF-14 c)
+    expect(opsiRentang(d.permintaan, "salman", true)).toEqual(["24J", "7H", "Tarik Terakhir", "Semua"]);
+    expect(opsiRentang(d.permintaan, "faiz", true)).toEqual(["24J", "7H", "Semua"]);
     expect(opsiRentang(d.permintaan, "rezki", true)).not.toContain("Tarik Terakhir");
     expect(opsiRentang(d.permintaan, null, true)).toContain("Tarik Terakhir");
   });

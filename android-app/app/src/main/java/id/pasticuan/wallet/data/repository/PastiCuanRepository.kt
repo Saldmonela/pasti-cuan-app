@@ -15,6 +15,7 @@ import id.pasticuan.wallet.data.remote.SnapshotCreateRequest
 import id.pasticuan.wallet.data.remote.SnapshotCreateResponse
 import id.pasticuan.wallet.data.remote.SnapshotPatchRequest
 import id.pasticuan.wallet.data.remote.SupabaseSession
+import id.pasticuan.wallet.domain.model.DataKurs
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
@@ -138,6 +139,23 @@ class PastiCuanRepository(
 
     suspend fun ubahPengaturan(req: PengaturanPatchRequest): ApiResult<Unit> =
         withValidToken { api.ubahPengaturan(it, req) }
+
+    /** Kurs rupiah: hasil terakhir disimpan di perangkat supaya tetap tampil saat offline (BR-26). */
+    fun loadCachedKurs(): Pair<DataKurs, Long>? = local.loadCachedKurs()
+
+    suspend fun fetchKurs(): ApiResult<DataKurs> =
+        when (val res = withValidToken { token -> api.getKurs(token) }) {
+            is ApiResult.Ok -> {
+                val (parsed, raw) = res.data
+                if (parsed.kurs.isEmpty()) {
+                    ApiResult.Err(502, "ATURAN_BISNIS", "Kurs rupiah kosong.")
+                } else {
+                    local.saveCachedKurs(raw, System.currentTimeMillis())
+                    ApiResult.Ok(parsed)
+                }
+            }
+            is ApiResult.Err -> res
+        }
 
     private suspend fun <T> withValidToken(block: suspend (String) -> ApiResult<T>): ApiResult<T> {
         val token = ensureFreshToken()

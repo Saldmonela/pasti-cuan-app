@@ -38,6 +38,12 @@ export function uang(x: number, satuan: "USD" | "SOL"): string {
   return satuan === "USD" ? usd(x) : sol(x);
 }
 
+/** Padanan rupiah tanpa desimal: "Rp19.001.899" (BR-26). */
+export function rupiah(x: number): string {
+  const r = rounded(x, 0);
+  return (r < 0 ? MINUS : "") + "Rp" + nf(r, 0);
+}
+
 export function bertanda(x: number, satuan: "USD" | "SOL"): string {
   const d = satuan === "USD" ? 2 : 4;
   const r = rounded(x, d);

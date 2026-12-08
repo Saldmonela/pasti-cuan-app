@@ -48,12 +48,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import id.pasticuan.wallet.domain.engine.KursEngine
 import id.pasticuan.wallet.domain.engine.PoolEngine
+import id.pasticuan.wallet.domain.model.DataKurs
 import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.ModeSatuan
 import id.pasticuan.wallet.domain.model.Rentang
@@ -261,6 +264,8 @@ fun KartuGrafik(
     catatanInfo: (@Composable () -> Unit)? = null,
     /** Fitur tambahan dari menu Lainnya (US-14). */
     fitur: FiturTambahan = FiturTambahan(),
+    /** Kurs rupiah bila fitur "Nilai dalam rupiah" aktif (BR-26); null = baris rupiah tidak tampil. */
+    kurs: DataKurs? = null,
     keteranganTambahan: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
@@ -292,6 +297,9 @@ fun KartuGrafik(
     val acuanSol = if (acuan != null && bandingkan) PoolEngine.titikAcuan(seri, mulai, Satuan.SOL) else null
     val idxHarga = validIdx?.let { mulai + it } ?: seri.titik.lastIndex
     val hargaSol = if (fitur.hargaSol && grafikAda) seri.titik.getOrNull(idxHarga)?.harga else null
+    // Padanan rupiah (BR-26): kurs yang berlaku di tanggal titik; titik sebelum deret kurs tidak diberi padanan
+    val waktuKurs = p?.waktu ?: seri.titik.lastOrNull()?.waktu
+    val kursAktif = kurs?.let { d -> if (waktuKurs != null) KursEngine.kursPada(d.kurs, waktuKurs) else d.kurs.lastOrNull() }
 
     val titikUi = remember(tampil, kumTampil, bandingkan, satuanAktif) {
         tampil.mapIndexed { j, t ->
@@ -397,6 +405,16 @@ fun KartuGrafik(
             }
         }
 
+        if (kurs != null) {
+            // Tinggi baris tetap walau titik yang disentuh belum punya kurs, supaya grafik tidak bergeser
+            Text(
+                text = "≈ ${Formatters.rupiah(nilaiUsd * (kursAktif?.idr ?: 0.0))}",
+                style = PastiCuanTheme.typography.label.copy(fontWeight = FontWeight.SemiBold),
+                color = c.inkMuted,
+                modifier = Modifier.graphicsLayer { alpha = if (kursAktif != null) 1f else 0f }
+            )
+        }
+
         catatanInfo?.invoke()
 
         Spacer(Modifier.height(6.dp))
@@ -460,7 +478,11 @@ fun KartuGrafik(
             val ubah = PoolEngine.perubahanHargaSol(seri, idxHarga)
             Text(
                 text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = c.inkMuted)) { append("Harga SOL ${Formatters.usd(hargaSol)} · ") }
+                    withStyle(SpanStyle(color = c.inkMuted)) { 
+                        append("Harga SOL ${Formatters.usd(hargaSol)}")
+                        if (kursAktif != null) append(" (${Formatters.rupiah(hargaSol * kursAktif.idr)})")
+                        append(" · ")
+                    }
                     withStyle(SpanStyle(color = if (Formatters.isNegative(ubah)) c.loss else c.gain)) {
                         append(Formatters.persenBertanda(ubah))
                     }
@@ -547,6 +569,16 @@ fun KartuGrafik(
                 accessibilityLabel = "Grafik $label rentang ${rentang.label}",
                 formatNilai = { v -> if (bandingkan) Formatters.persenBertanda(v) else Formatters.uang(v, satuanAktif) },
                 ekstremIdx = acuan?.let { (it.tertinggi.idx - mulai) to (it.terendah.idx - mulai) }
+            )
+        }
+
+        if (kurs != null && kursAktif != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Rupiah memakai ${KursEngine.namaSumber(kurs.sumber)} ${Formatters.tanggal(kursAktif.tanggal)}: " +
+                    "${Formatters.rupiah(kursAktif.idr)} per US$1",
+                style = PastiCuanTheme.typography.caption,
+                color = c.inkMuted
             )
         }
 

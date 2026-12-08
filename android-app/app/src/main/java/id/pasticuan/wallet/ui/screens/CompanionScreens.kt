@@ -200,6 +200,7 @@ fun PoolScreen(
                 opsiRentang = opsiRentang,
                 onRentangChange = { rentang = it },
                 fitur = state.fitur,
+                kurs = state.kursTampil,
                 kosongMessage = kosongMsg,
                 infoButton = if (adaSelisih) {
                     {
@@ -1411,7 +1412,7 @@ fun LainnyaScreen(
                         PrefSwitchRow(
                             judul = "Rentang Sejak Tarik",
                             subjudul = if (adaTarik) {
-                                "Tombol rentang grafik mendapat pilihan Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
+                                "Tombol Sejak Setor di grafik diganti Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
                             } else "Muncul setelah ada penarikan yang selesai.",
                             checked = state.fitur.tarikTerakhir,
                             onCheckedChange = { v -> viewModel.updateFitur { it.copy(tarikTerakhir = v) } }
@@ -1429,6 +1430,15 @@ fun LainnyaScreen(
                             subjudul = "Harga SOL dan perubahannya sepanjang rentang aktif, di bawah angka grafik.",
                             checked = state.fitur.hargaSol,
                             onCheckedChange = { v -> viewModel.updateFitur { it.copy(hargaSol = v) } }
+                        )
+                        HorizontalDivider(color = c.hairline)
+                        PrefSwitchRow(
+                            judul = "Nilai dalam rupiah",
+                            subjudul = if (state.fitur.rupiah && state.kursGagal && !state.isSimulasiMode) {
+                                "Kurs rupiah belum bisa diambil. Coba lagi saat internet tersambung."
+                            } else "Perkiraan rupiah di bawah angka grafik, memakai kurs referensi harian. Grafik tetap dalam USD/SOL.",
+                            checked = state.fitur.rupiah,
+                            onCheckedChange = { v -> viewModel.updateFitur { it.copy(rupiah = v) } }
                         )
                     }
                 }

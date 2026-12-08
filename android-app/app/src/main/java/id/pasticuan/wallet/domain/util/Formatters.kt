@@ -65,6 +65,12 @@ object Formatters {
     fun uang(x: Double, satuan: Satuan): String =
         if (satuan == Satuan.USD) usd(x) else sol(x)
 
+    /** Padanan rupiah tanpa desimal: "Rp19.001.899" (BR-26). */
+    fun rupiah(x: Double): String {
+        val r = rounded(x, 0)
+        return (if (r < 0) MINUS else "") + "Rp" + nf(r, 0)
+    }
+
     fun bertanda(x: Double, satuan: Satuan): String {
         val d = if (satuan == Satuan.USD) 2 else 4
         val r = rounded(x, d)

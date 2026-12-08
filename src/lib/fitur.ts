@@ -10,10 +10,12 @@ export interface FiturTambahan {
   titikEkstrem: boolean;
   /** Baris harga SOL di kartu grafik. */
   hargaSol: boolean;
+  /** Padanan rupiah di bawah angka besar (BR-26). */
+  rupiah: boolean;
 }
 
 const KUNCI = "pasti-cuan-fitur-tambahan";
-export const FITUR_MATI: FiturTambahan = { tarikTerakhir: false, titikEkstrem: false, hargaSol: false };
+export const FITUR_MATI: FiturTambahan = { tarikTerakhir: false, titikEkstrem: false, hargaSol: false, rupiah: false };
 
 let simpanan: FiturTambahan | null = null;
 const pendengar = new Set<() => void>();
@@ -30,6 +32,7 @@ function baca(): FiturTambahan {
         tarikTerakhir: p.tarikTerakhir === true,
         titikEkstrem: p.titikEkstrem === true,
         hargaSol: p.hargaSol === true,
+        rupiah: p.rupiah === true,
       };
     }
   } catch {

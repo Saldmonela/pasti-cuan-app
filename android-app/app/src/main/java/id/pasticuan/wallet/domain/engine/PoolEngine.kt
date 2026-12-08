@@ -686,8 +686,9 @@ object PoolEngine {
         fun jumlah(jenis: Jenis) = permintaan.count {
             it.status == StatusPermintaan.SELESAI && it.jenis == jenis && (anggotaId == null || it.anggotaId == anggotaId)
         }
-        val setor = jumlah(Jenis.SETOR) > 1
+        // maksimal 4 tombol (NF-14 c): Sejak Tarik menggantikan Sejak Setor bila aktif
         val tarik = tarikAktif && jumlah(Jenis.TARIK) > 0
+        val setor = !tarik && jumlah(Jenis.SETOR) > 1
         return Rentang.entries.filter {
             when (it) {
                 Rentang.SETORAN_TERAKHIR -> setor

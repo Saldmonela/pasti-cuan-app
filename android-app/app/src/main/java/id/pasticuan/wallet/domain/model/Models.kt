@@ -53,7 +53,7 @@ enum class ModeSatuan(val label: String) {
     fun toSatuan(): Satuan = if (this == SOL) Satuan.SOL else Satuan.USD
 }
 
-/** Label diringkas supaya 5 pilihan muat di layar sempit (OQ-18, NF-14 c). TARIK_TERAKHIR = fitur tambahan (US-14). */
+/** Label diringkas supaya muat di layar sempit (OQ-18, NF-14 c). TARIK_TERAKHIR = fitur tambahan (US-14), menggantikan SETORAN_TERAKHIR. */
 enum class Rentang(val label: String) {
     JAM_24("24J"),
     HARI_7("7H"),
@@ -72,10 +72,20 @@ data class FiturTambahan(
     /** Persen dari titik tertinggi & terendah (BR-25 b). */
     val titikEkstrem: Boolean = false,
     /** Baris harga SOL di kartu grafik. */
-    val hargaSol: Boolean = false
+    val hargaSol: Boolean = false,
+    /** Padanan rupiah di bawah angka besar (BR-26). */
+    val rupiah: Boolean = false
 ) {
-    val jumlahAktif: Int get() = listOf(tarikTerakhir, titikEkstrem, hargaSol).count { it }
+    val jumlahAktif: Int get() = listOf(tarikTerakhir, titikEkstrem, hargaSol, rupiah).count { it }
 }
+
+/** Kurs USD→IDR satu tanggal ("YYYY-MM-DD"); ECB tidak terbit di akhir pekan & hari libur (BR-26). */
+@Serializable
+data class Kurs(val tanggal: String, val idr: Double)
+
+/** Balasan /api/kurs. sumber: "ECB", "CoinGecko", atau "Contoh" (mode simulasi). kurs urut naik. */
+@Serializable
+data class DataKurs(val sumber: String = "ECB", val kurs: List<Kurs> = emptyList())
 
 @Serializable
 enum class SumberSnapshot(val raw: String, val label: String) {

@@ -3,6 +3,7 @@ package id.pasticuan.wallet.data.local
 import android.content.Context
 import id.pasticuan.wallet.data.remote.PosisiResponse
 import id.pasticuan.wallet.data.remote.SupabaseSession
+import id.pasticuan.wallet.domain.model.DataKurs
 import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.ModeSatuan
 import id.pasticuan.wallet.ui.theme.ModeTema
@@ -108,6 +109,16 @@ class LocalAppStore(context: Context) {
         prefs.edit().putString(KEY_FITUR, json.encodeToString(fitur)).apply()
     }
 
+    fun loadCachedKurs(): Pair<DataKurs, Long>? {
+        val raw = prefs.getString(KEY_KURS, null) ?: return null
+        val data = runCatching { json.decodeFromString<DataKurs>(raw) }.getOrNull()?.takeIf { it.kurs.isNotEmpty() } ?: return null
+        return data to prefs.getLong(KEY_KURS_PADA, 0L)
+    }
+
+    fun saveCachedKurs(raw: String, padaMs: Long) {
+        prefs.edit().putString(KEY_KURS, raw).putLong(KEY_KURS_PADA, padaMs).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "pasti_cuan_live_store"
         private const val KEY_SESSION = "supabase_session_v1"
@@ -115,5 +126,7 @@ class LocalAppStore(context: Context) {
         private const val KEY_CACHED_POSISI = "cached_posisi_v1"
         private const val KEY_UI_PREFS = "ui_prefs_v1"
         private const val KEY_FITUR = "fitur_tambahan_v1"
+        private const val KEY_KURS = "kurs_v1"
+        private const val KEY_KURS_PADA = "kurs_pada_v1"
     }
 }

@@ -7,7 +7,9 @@ import Chart, { type TitikGrafik } from "./Chart";
 import { Seg } from "./ui";
 import { kumulatif, perubahanHargaSol, titikAcuan, type Acuan, type Seri, type TitikSeri } from "@/lib/engine";
 import { useFitur } from "@/lib/fitur";
-import { arah, bertanda, jam, persenBertanda, tanggal, tanggalPendek, uang, usd } from "@/lib/format";
+import { arah, bertanda, jam, persenBertanda, rupiah, tanggal, tanggalPendek, uang, usd } from "@/lib/format";
+import { kursPada, NAMA_SUMBER } from "@/lib/kurs";
+import { useKurs } from "@/lib/kurs-klien";
 import { useStore } from "@/lib/store";
 import { RENTANG, type ModeSatuan, type Rentang, type Satuan } from "@/lib/types";
 import { awalTampil, chipTransaksi, keteranganEstimasi, labelRentang, labelWaktu } from "@/lib/view";
@@ -138,6 +140,10 @@ export default function KartuGrafik({
   const acuanSol = acuan && bandingkan ? titikAcuan(seri, mulai, "SOL") : null;
   const idxHarga = i !== null ? mulai + i : seri.titik.length - 1;
   const hargaSol = fitur.hargaSol && grafikAda ? seri.titik[idxHarga]?.harga : undefined;
+  // Padanan rupiah (BR-26): kurs yang berlaku di tanggal titik; titik sebelum deret kurs tidak diberi padanan
+  const kurs = useKurs(fitur.rupiah);
+  const waktuKurs = p?.waktu ?? seri.titik.at(-1)?.waktu;
+  const kursAktif = kurs.data ? (waktuKurs ? kursPada(kurs.data.kurs, waktuKurs) : (kurs.data.kurs.at(-1) ?? null)) : null;
 
   const titik: TitikGrafik[] = tampil.map((t, j) => ({
     x: t.ms,
@@ -196,6 +202,11 @@ export default function KartuGrafik({
           {info}
         </div>
       )}
+      {kurs.data && (
+        <div className="rupiah" data-sembunyi={kursAktif ? "false" : "true"} aria-hidden={!kursAktif}>
+          ≈ {rupiah(nilaiUsd * (kursAktif?.idr ?? 0))}
+        </div>
+      )}
       {catatan}
       <div className="pl" style={{ color: "var(--ink-muted)" }}>
         {bandingkan ? (
@@ -233,7 +244,8 @@ export default function KartuGrafik({
       </div>
       {hargaSol !== undefined && (
         <div className="stamp harga-sol">
-          Harga SOL {usd(hargaSol)} ·{" "}
+          Harga SOL {usd(hargaSol)}
+          {kursAktif && ` (${rupiah(hargaSol * kursAktif.idr)})`} ·{" "}
           <span className={arah(perubahanHargaSol(seri, idxHarga), 2)}>{persenBertanda(perubahanHargaSol(seri, idxHarga))}</span>
           {` · ${labelRentang(rentang)}`}
         </div>
@@ -273,6 +285,11 @@ export default function KartuGrafik({
         />
       )}
       {!kosong && !gagal && keteranganEstimasi(seri, rentang) && <p className="cap-est">{keteranganEstimasi(seri, rentang)}</p>}
+      {kursAktif && kurs.data && (
+        <p className="cap-est">
+          Rupiah memakai {NAMA_SUMBER[kurs.data.sumber]} {tanggal(kursAktif.tanggal)}: {rupiah(kursAktif.idr)} per US$1
+        </p>
+      )}
       {bandingkan && !kosong && !gagal && (
         <p className="legend-garis">
           <span className="g usd" aria-hidden="true" /> USD <span className="g sol" aria-hidden="true" /> SOL ·{" "}

@@ -164,6 +164,7 @@ fun BerandaScreen(
                     opsiRentang = opsiRentang,
                     onRentangChange = { rentang = it },
                     fitur = state.fitur,
+                    kurs = state.kursTampil,
                     kosongMessage = kosongMsg
                 ) {
                     Spacer(Modifier.height(16.dp))

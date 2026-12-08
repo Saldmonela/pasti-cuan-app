@@ -17,6 +17,7 @@ import { GlassSwitch } from "@/components/GlassSwitch";
 import { PageHeader, Seg } from "@/components/ui";
 import { tanggal } from "@/lib/format";
 import { type FiturTambahan, setFitur, useFitur } from "@/lib/fitur";
+import { useKurs } from "@/lib/kurs-klien";
 import { useStore } from "@/lib/store";
 import { type ModeTema, useTema } from "@/lib/theme";
 
@@ -50,6 +51,7 @@ export default function Lainnya() {
   const [bukaTampilan, setBukaTampilan] = useState(false);
   const [bukaFitur, setBukaFitur] = useState(false);
   const fitur = useFitur();
+  const kurs = useKurs(fitur.rupiah);
   const router = useRouter();
   if (!saya) return null;
   const pos = hasil.posisi.find((p) => p.id === saya.id)!;
@@ -70,7 +72,7 @@ export default function Lainnya() {
       kunci: "tarikTerakhir",
       judul: "Rentang Sejak Tarik",
       ket: adaTarik
-        ? "Tombol rentang grafik mendapat pilihan Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
+        ? "Tombol Sejak Setor di grafik diganti Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
         : "Muncul setelah ada penarikan yang selesai.",
     },
     {
@@ -79,6 +81,13 @@ export default function Lainnya() {
       ket: "Seberapa jauh nilai sekarang dari titik tertinggi dan terendah di rentang aktif. Setor dan tarik tidak dihitung.",
     },
     { kunci: "hargaSol", judul: "Harga SOL", ket: "Harga SOL dan perubahannya sepanjang rentang aktif, di bawah angka grafik." },
+    {
+      kunci: "rupiah",
+      judul: "Nilai dalam rupiah",
+      ket: kurs.gagal
+        ? "Kurs rupiah belum bisa diambil. Coba lagi saat internet tersambung."
+        : "Perkiraan rupiah di bawah angka grafik, memakai kurs referensi harian. Grafik tetap dalam USD/SOL.",
+    },
   ];
 
   return (
