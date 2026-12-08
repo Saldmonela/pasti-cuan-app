@@ -6,7 +6,7 @@ import { IconAlertTriangle, IconCircleCheck, IconInfoCircle } from "@tabler/icon
 import KartuGrafik, { useWaktuLive } from "@/components/KartuGrafik";
 import { GagalMuat, Memuat, PageHeader, StatusBanners } from "@/components/ui";
 import { arah, bertanda, persen, tanggal, uang, usd } from "@/lib/format";
-import { useFitur } from "@/lib/fitur";
+import { rentangEkstrem, useFitur } from "@/lib/fitur";
 import { useStore } from "@/lib/store";
 import type { Rentang } from "@/lib/types";
 import { grafikKosong, opsiRentang, WARNA_PORSI } from "@/lib/view";
@@ -22,7 +22,7 @@ export default function Pool() {
   if (skenario === "gagal") return (<><PageHeader judul="Pool" /><main><GagalMuat /></main></>);
 
   // Sejak Tarik di Pool memakai penarikan siapa pun (OQ-16); hilang bila fiturnya dimatikan, kembali ke 24J
-  const opsi = opsiRentang(data.permintaan, null, fitur.tarikTerakhir);
+  const opsi = opsiRentang(data.permintaan, null, fitur.tarikTerakhir, rentangEkstrem(fitur));
   const r = opsi.includes(rentang) ? rentang : "24J";
   const seri = seriRentang(r);
   const kosong = grafikKosong(seri, r, hasil.riwayatPool.length);

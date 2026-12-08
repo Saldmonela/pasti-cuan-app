@@ -5,14 +5,14 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { IconCurrencyDollar, IconCurrencySolana, IconRefresh } from "@tabler/icons-react";
 import Chart, { type TitikGrafik } from "./Chart";
 import { Seg } from "./ui";
-import { kumulatif, perubahanHargaSol, titikAcuan, type Acuan, type Seri, type TitikSeri } from "@/lib/engine";
+import { kumulatif, perubahanHargaSol, type Seri } from "@/lib/engine";
 import { useFitur } from "@/lib/fitur";
-import { arah, bertanda, jam, persenBertanda, rupiah, tanggal, tanggalPendek, uang, usd } from "@/lib/format";
+import { arah, bertanda, persenBertanda, rupiah, tanggal, uang, usd } from "@/lib/format";
 import { kursPada, NAMA_SUMBER } from "@/lib/kurs";
 import { useKurs } from "@/lib/kurs-klien";
 import { useStore } from "@/lib/store";
 import { RENTANG, type ModeSatuan, type Rentang, type Satuan } from "@/lib/types";
-import { awalTampil, chipTransaksi, keteranganEstimasi, labelRentang, labelWaktu } from "@/lib/view";
+import { awalTampil, chipTransaksi, keteranganEkstrem, keteranganEstimasi, labelRentang, labelTombolRentang, labelWaktu } from "@/lib/view";
 
 const OPSI: { nilai: ModeSatuan; nama: string; ikon: ReactNode }[] = [
   { nilai: "USD", nama: "Tampilkan dalam USD", ikon: <IconCurrencyDollar size={18} aria-hidden="true" /> },
@@ -28,27 +28,6 @@ const OPSI: { nilai: ModeSatuan; nama: string; ikon: ReactNode }[] = [
     ),
   },
 ];
-
-const waktuPendek = (t: TitikSeri) => (t.harian ? tanggalPendek(t.waktu) : `${tanggalPendek(t.waktu)}, ${jam(t.waktu)}`);
-
-/** Satu baris "−4,20% dari tertinggi (3 Des, 14.30)" (US-14 poin 2, BR-25 b). Bandingkan: USD dan SOL tanpa waktu. */
-function BarisAcuan({ jenis, a, sol, titik }: { jenis: "tertinggi" | "terendah"; a: Acuan; sol?: Acuan; titik: TitikSeri }) {
-  if (a.sekarang && (!sol || sol.sekarang)) return <div>Sedang di titik {jenis} rentang ini</div>;
-  if (sol) {
-    return (
-      <div>
-        Dari {jenis} <span className={arah(a.persen, 2)}>{persenBertanda(a.persen)}</span>
-        {" · "}
-        <span className={arah(sol.persen, 2)}>{persenBertanda(sol.persen)} SOL</span>
-      </div>
-    );
-  }
-  return (
-    <div>
-      <span className={arah(a.persen, 2)}>{persenBertanda(a.persen)}</span> dari {jenis} ({waktuPendek(titik)})
-    </div>
-  );
-}
 
 /** Keterangan waktu nilai live; tampil lagi saat jari dilepas dari grafik (BR-23). */
 export function useWaktuLive() {
@@ -133,11 +112,9 @@ export default function KartuGrafik({
   const nilaiLive = u === "USD" ? live.usd : live.sol;
   const panjangAngka = tampil.reduce((m, t) => Math.max(m, uang(u === "USD" ? t.usd : t.sol, u).length), uang(nilaiLive, u).length);
 
-  // Fitur tambahan (US-14): titik tertinggi/terendah dari nilai yang dinetralkan dari setor/tarik (BR-25 b), harga SOL
+  // Fitur tambahan (US-14): harga SOL, padanan rupiah
   const fitur = useFitur();
   const grafikAda = !kosong && !gagal;
-  const acuan = fitur.titikEkstrem && grafikAda ? titikAcuan(seri, mulai, u) : null;
-  const acuanSol = acuan && bandingkan ? titikAcuan(seri, mulai, "SOL") : null;
   const idxHarga = i !== null ? mulai + i : seri.titik.length - 1;
   const hargaSol = fitur.hargaSol && grafikAda ? seri.titik[idxHarga]?.harga : undefined;
   // Padanan rupiah (BR-26): kurs yang berlaku di tanggal titik; titik sebelum deret kurs tidak diberi padanan
@@ -232,13 +209,6 @@ export default function KartuGrafik({
         )}
         {` · ${labelRentang(rentang)}`}
       </div>
-      {acuan && (
-        // saat scrub acuannya bukan titik yang disentuh, jadi disembunyikan tanpa menggeser grafik (AC-14-02)
-        <div className="acuan" data-sembunyi={i !== null ? "true" : "false"} aria-hidden={i !== null}>
-          <BarisAcuan jenis="tertinggi" a={acuan.tertinggi} sol={acuanSol?.tertinggi} titik={seri.titik[acuan.tertinggi.idx]} />
-          <BarisAcuan jenis="terendah" a={acuan.terendah} sol={acuanSol?.terendah} titik={seri.titik[acuan.terendah.idx]} />
-        </div>
-      )}
       <div className="stamp" style={{ marginTop: 2 }}>
         {p ? labelWaktu(p) : waktuLive}
       </div>
@@ -280,11 +250,11 @@ export default function KartuGrafik({
           onAktif={pilih}
           persen={bandingkan}
           formatNilai={bandingkan ? persenBertanda : (v) => uang(v, u)}
-          ekstremIdx={acuan ? { hi: acuan.tertinggi.idx - mulai, lo: acuan.terendah.idx - mulai } : undefined}
           label={`Grafik ${label.toLowerCase()} ${bandingkan ? "dalam persen, USD dan SOL" : `dalam ${u}`}, rentang ${labelRentang(rentang)}`}
         />
       )}
-      {!kosong && !gagal && keteranganEstimasi(seri, rentang) && <p className="cap-est">{keteranganEstimasi(seri, rentang)}</p>}
+      {grafikAda && keteranganEkstrem(seri, rentang) && <p className="cap-est">{keteranganEkstrem(seri, rentang)}</p>}
+      {grafikAda && keteranganEstimasi(seri, rentang) && <p className="cap-est">{keteranganEstimasi(seri, rentang)}</p>}
       {kursAktif && kurs.data && (
         <p className="cap-est">
           Rupiah memakai {NAMA_SUMBER[kurs.data.sumber]} {tanggal(kursAktif.tanggal)}: {rupiah(kursAktif.idr)} per US$1
@@ -298,7 +268,7 @@ export default function KartuGrafik({
       )}
       {keterangan}
       <div className="ctl">
-        <Seg label="Rentang" nilai={rentang} opsi={opsi} onChange={onRentang} labelOpsi={labelRentang} />
+        <Seg label="Rentang" nilai={rentang} opsi={opsi} onChange={onRentang} labelOpsi={labelTombolRentang} />
       </div>
       {children}
     </section>

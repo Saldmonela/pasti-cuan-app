@@ -210,29 +210,6 @@ fun SatuanIkonControl(
     }
 }
 
-/** Satu baris "−4,20% dari tertinggi (3 Des, 14.30)" (US-14 poin 2, BR-25 b). Bandingkan: USD dan SOL tanpa waktu. */
-@Composable
-private fun BarisAcuan(jenis: String, a: PoolEngine.Acuan, sol: PoolEngine.Acuan?, titik: PoolEngine.TitikSeri) {
-    val c = PastiCuanTheme.colors
-    fun warna(x: Double) = if (Formatters.isNegative(x)) c.loss else c.gain
-    val teks = buildAnnotatedString {
-        if (a.sekarang && (sol == null || sol.sekarang)) {
-            withStyle(SpanStyle(color = c.inkMuted)) { append("Sedang di titik $jenis rentang ini") }
-        } else if (sol != null) {
-            withStyle(SpanStyle(color = c.inkMuted)) { append("Dari $jenis ") }
-            withStyle(SpanStyle(color = warna(a.persen))) { append(Formatters.persenBertanda(a.persen)) }
-            withStyle(SpanStyle(color = c.inkMuted)) { append(" · ") }
-            withStyle(SpanStyle(color = warna(sol.persen))) { append("${Formatters.persenBertanda(sol.persen)} SOL") }
-        } else {
-            val tgl = Formatters.tanggal(titik.waktu).substringBeforeLast(" ")
-            val waktu = if (titik.harian) tgl else "$tgl, ${Formatters.jam(titik.waktu)}"
-            withStyle(SpanStyle(color = warna(a.persen))) { append(Formatters.persenBertanda(a.persen)) }
-            withStyle(SpanStyle(color = c.inkMuted)) { append(" dari $jenis ($waktu)") }
-        }
-    }
-    Text(text = teks, style = PastiCuanTheme.typography.caption)
-}
-
 /** Format baris waktu di dalam KartuGrafik (paritas useWaktuLive() di KartuGrafik.tsx baris 30-34). */
 fun kartuWaktuLiveText(hasil: PoolEngine.HasilPool, jamSnapshot: String = "08:00"): String {
     val live = hasil.live
@@ -291,10 +268,8 @@ fun KartuGrafik(
     val pr = if (satuanAktif == Satuan.USD) k.persenUsd else k.persenSol
     val chips = if (p != null) PoolEngine.chipTransaksi(p, seri.jenis) else emptyList()
 
-    // Fitur tambahan (US-14): titik tertinggi/terendah dari nilai yang dinetralkan dari setor/tarik (BR-25 b), harga SOL
+    // Fitur tambahan (US-14): harga SOL, padanan rupiah
     val grafikAda = !gagal && kosongMessage == null
-    val acuan = if (fitur.titikEkstrem && grafikAda) PoolEngine.titikAcuan(seri, mulai, satuanAktif) else null
-    val acuanSol = if (acuan != null && bandingkan) PoolEngine.titikAcuan(seri, mulai, Satuan.SOL) else null
     val idxHarga = validIdx?.let { mulai + it } ?: seri.titik.lastIndex
     val hargaSol = if (fitur.hargaSol && grafikAda) seri.titik.getOrNull(idxHarga)?.harga else null
     // Padanan rupiah (BR-26): kurs yang berlaku di tanggal titik; titik sebelum deret kurs tidak diberi padanan
@@ -453,18 +428,6 @@ fun KartuGrafik(
         }
         Text(text = pnlText, style = PastiCuanTheme.typography.figureSm)
 
-        if (acuan != null) {
-            // Saat scrub acuannya bukan titik yang disentuh: disembunyikan tanpa menggeser grafik (AC-14-02)
-            Column(
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .graphicsLayer { alpha = if (p != null) 0f else 1f }
-            ) {
-                BarisAcuan("tertinggi", acuan.tertinggi, acuanSol?.tertinggi, seri.titik[acuan.tertinggi.idx])
-                BarisAcuan("terendah", acuan.terendah, acuanSol?.terendah, seri.titik[acuan.terendah.idx])
-            }
-        }
-
         Spacer(Modifier.height(2.dp))
         val teksWaktu = if (p != null) {
             if (p.harian) Formatters.tanggal(p.waktu) else Formatters.waktu(p.waktu)
@@ -568,15 +531,14 @@ fun KartuGrafik(
                 chartKey = "${seri.jenis}-${rentang.name}-${mode.name}",
                 accessibilityLabel = "Grafik $label rentang ${rentang.label}",
                 formatNilai = { v -> if (bandingkan) Formatters.persenBertanda(v) else Formatters.uang(v, satuanAktif) },
-                ekstremIdx = acuan?.let { (it.tertinggi.idx - mulai) to (it.terendah.idx - mulai) }
             )
         }
 
-        if (kurs != null && kursAktif != null) {
+        val ketEkstrem = PoolEngine.keteranganEkstrem(seri, rentang)
+        if (grafikAda && ketEkstrem != null) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Rupiah memakai ${KursEngine.namaSumber(kurs.sumber)} ${Formatters.tanggal(kursAktif.tanggal)}: " +
-                    "${Formatters.rupiah(kursAktif.idr)} per US$1",
+                text = ketEkstrem,
                 style = PastiCuanTheme.typography.caption,
                 color = c.inkMuted
             )
@@ -587,6 +549,16 @@ fun KartuGrafik(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = ketEst,
+                style = PastiCuanTheme.typography.caption,
+                color = c.inkMuted
+            )
+        }
+
+        if (kurs != null && kursAktif != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Rupiah memakai ${KursEngine.namaSumber(kurs.sumber)} ${Formatters.tanggal(kursAktif.tanggal)}: " +
+                    "${Formatters.rupiah(kursAktif.idr)} per US$1",
                 style = PastiCuanTheme.typography.caption,
                 color = c.inkMuted
             )
@@ -637,7 +609,7 @@ fun KartuGrafik(
         SegmentedTrack(
             options = opsiRentang,
             selected = rentang,
-            labelMapper = { it.label },
+            labelMapper = { it.labelTombol },
             onSelect = onRentangChange
         )
 

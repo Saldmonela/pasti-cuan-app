@@ -41,7 +41,6 @@ export default function Chart({
   onAktif,
   persen = false,
   formatNilai,
-  ekstremIdx,
 }: {
   titik: TitikGrafik[];
   label: string;
@@ -51,8 +50,6 @@ export default function Chart({
   persen?: boolean;
   /** Pemformat angka untuk penanda tertinggi & terendah pada rentang aktif. */
   formatNilai?: (v: number) => string;
-  /** Posisi penanda tertinggi & terendah dari luar (fitur titik acuan, BR-25 b). Default: nilai garis. */
-  ekstremIdx?: { hi: number; lo: number };
 }) {
   const gid = useId().replace(/:/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
@@ -109,19 +106,13 @@ export default function Chart({
   }, [titik, L, persen, pr]);
 
   let ekstrem: { idx: number; teks: string }[] | null = null;
-  const sah = (k?: number): k is number => k !== undefined && k >= 0 && k <= L;
-  const hiIdx = ekstremIdx && sah(ekstremIdx.hi) ? ekstremIdx.hi : g.hiIdx;
-  const loIdx = ekstremIdx && sah(ekstremIdx.lo) ? ekstremIdx.lo : g.loIdx;
-  // Label tidak bertumpuk bila berjauhan secara vertikal, atau (titik acuan dari luar) secara horizontal
-  const renggang =
-    Math.abs(g.Y(g.v[loIdx]) - g.Y(g.v[hiIdx])) >= 12 || (!!ekstremIdx && Math.abs(g.X(loIdx) - g.X(hiIdx)) >= 60);
-  if (titik.length >= 2 && formatNilai && hiIdx !== loIdx && renggang) {
-    const teksHi = formatNilai(g.v[hiIdx]);
-    const teksLo = formatNilai(g.v[loIdx]);
+  if (titik.length >= 2 && formatNilai && g.hiIdx !== g.loIdx && Math.abs(g.Y(g.v[g.loIdx]) - g.Y(g.v[g.hiIdx])) >= 12) {
+    const teksHi = formatNilai(g.v[g.hiIdx]);
+    const teksLo = formatNilai(g.v[g.loIdx]);
     if (teksHi !== teksLo) {
       ekstrem = [
-        { idx: hiIdx, teks: teksHi },
-        { idx: loIdx, teks: teksLo },
+        { idx: g.hiIdx, teks: teksHi },
+        { idx: g.loIdx, teks: teksLo },
       ];
     }
   }

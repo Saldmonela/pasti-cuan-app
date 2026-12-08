@@ -427,7 +427,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     arusBelumCount,
     versiData,
     seri: (r, anggotaId = null) =>
-      seriRentang({ h: resmi, anggota: data.anggota, snaps: data.snapshots, permintaan: data.permintaan, arus, titik, sekarang, set: data.pengaturan }, r, anggotaId),
+      seriRentang(
+        { h: resmi, anggota: data.anggota, snaps: data.snapshots, permintaan: data.permintaan, arus, titik, sekarang, set: data.pengaturan },
+        r,
+        anggotaId,
+        // Dari Puncak/Dasar mencari titik ekstrem dalam satuan aktif; Bandingkan memakai USD (BR-25 b)
+        satuan === "SOL" ? "SOL" : "USD",
+      ),
 
     majukanWaktu(id) {
       if (!IS_PROTOTYPE) return;

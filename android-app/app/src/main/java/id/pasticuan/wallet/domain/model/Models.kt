@@ -53,15 +53,21 @@ enum class ModeSatuan(val label: String) {
     fun toSatuan(): Satuan = if (this == SOL) Satuan.SOL else Satuan.USD
 }
 
-/** Label diringkas supaya muat di layar sempit (OQ-18, NF-14 c). TARIK_TERAKHIR = fitur tambahan (US-14), menggantikan SETORAN_TERAKHIR. */
-enum class Rentang(val label: String) {
+/**
+ * Label diringkas supaya muat di layar sempit (OQ-18, NF-14 c). Fitur tambahan (US-14): TARIK_TERAKHIR menggantikan
+ * SETORAN_TERAKHIR, DARI_PUNCAK/DARI_DASAR menggantikan HARI_7. `labelTombol` = teks tombol rentang.
+ */
+enum class Rentang(val label: String, val labelTombol: String = label) {
     JAM_24("24J"),
     HARI_7("7H"),
+    DARI_PUNCAK("Dari Puncak", "Puncak"),
+    DARI_DASAR("Dari Dasar", "Dasar"),
     SETORAN_TERAKHIR("Sejak Setor"),
     TARIK_TERAKHIR("Sejak Tarik"),
     SEMUA("Semua");
 
     val isPendek: Boolean get() = this == JAM_24 || this == HARI_7
+    val isEkstrem: Boolean get() = this == DARI_PUNCAK || this == DARI_DASAR
 }
 
 /** Fitur tambahan kartu grafik (US-14): default mati, disimpan di perangkat seperti pengaturan Tampilan. */
@@ -69,13 +75,19 @@ enum class Rentang(val label: String) {
 data class FiturTambahan(
     /** Rentang "Sejak Tarik" (BR-25 a). */
     val tarikTerakhir: Boolean = false,
-    /** Persen dari titik tertinggi & terendah (BR-25 b). */
+    /** Rentang Dari Puncak / Dari Dasar menggantikan 7H (BR-25 b). */
     val titikEkstrem: Boolean = false,
     /** Baris harga SOL di kartu grafik. */
     val hargaSol: Boolean = false,
     /** Padanan rupiah di bawah angka besar (BR-26). */
-    val rupiah: Boolean = false
+    val rupiah: Boolean = false,
+    /** Titik yang dipakai rentang puncak/dasar: "puncak" atau "dasar", dipilih di menu Lainnya. */
+    val acuanEkstrem: String = "puncak"
 ) {
+    /** Rentang yang menggantikan 7H, atau null bila fiturnya mati. */
+    val rentangEkstrem: Rentang?
+        get() = if (!titikEkstrem) null else if (acuanEkstrem == "dasar") Rentang.DARI_DASAR else Rentang.DARI_PUNCAK
+
     val jumlahAktif: Int get() = listOf(tarikTerakhir, titikEkstrem, hargaSol, rupiah).count { it }
 }
 

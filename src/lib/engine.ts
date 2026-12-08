@@ -593,7 +593,7 @@ export interface Seri {
 }
 
 export function tanggalAwalRentang(terakhir: Tanggal, r: Rentang): Tanggal | null {
-  if (r === "Semua" || r === "24J" || r === "Setoran Terakhir" || r === "Tarik Terakhir") return null;
+  if (r !== "7H") return null;
   return tambahHari(terakhir, -6);
 }
 
@@ -755,14 +755,44 @@ function seriHarianDenganUjung(c: KonteksSeri, r: Rentang, anggotaId: string | n
  * belum mencakup 90% rentang, seluruh rentang memakai snapshot harian + 1 titik nilai di ujung, supaya kerapatan
  * tidak bercampur.
  */
-export function seriRentang(c: KonteksSeri, r: Rentang, anggotaId: string | null = null): Seri {
+export function seriRentang(c: KonteksSeri, r: Rentang, anggotaId: string | null = null, u: Satuan = "USD"): Seri {
+  if (r === "Dari Puncak" || r === "Dari Dasar") return seriEkstrem(c, r, anggotaId, u);
+  return susunSeri(c, r, anggotaId, null);
+}
+
+/**
+ * Rentang Dari Puncak / Dari Dasar (BR-25 b): titik tertinggi/terendah dicari dari seluruh data (grafik Semua),
+ * dari nilai yang dinetralkan dari setor/tarik (NAV untuk pool, untung/rugi kumulatif untuk saya), lalu grafik
+ * dibangun ulang mulai dari titik itu dengan kerapatan rentang Setoran Terakhir. Karena grafik Semua memakai kelompok
+ * waktu yang lebih kasar, titik awal dipindah sekali lagi ke titik ekstrem di grafik yang lebih rapat, supaya tidak
+ * ada titik yang tampil lebih tinggi dari puncak (atau lebih rendah dari dasar).
+ */
+function seriEkstrem(c: KonteksSeri, r: "Dari Puncak" | "Dari Dasar", anggotaId: string | null, u: Satuan): Seri {
+  const pilih = (s: Seri, dari: number) => {
+    const a = titikAcuan(s, dari, u);
+    return a ? (r === "Dari Puncak" ? a.tertinggi : a.terendah).idx : null;
+  };
+  const potong = (s: Seri, i: number): Seri => ({ ...s, titik: s.titik.slice(i), awal: 1 });
+  const semua = susunSeri(c, "Semua", anggotaId, null);
+  if (semua.titik.length < 2) return semua;
+  const e = pilih(semua, 0)!;
+  const t0 = semua.titik[e];
+  if (t0.harian) return potong(semua, e);
+  const rapat = susunSeri(c, r, anggotaId, t0.ms);
+  const i0 = rapat.awal - 1;
+  if (i0 < 0 || rapat.titik[i0]?.ms !== t0.ms) return potong(semua, e);
+  return potong(rapat, pilih(rapat, i0) ?? i0);
+}
+
+/** Inti seriRentang. `sejakMs`: awal rentang di titik waktu tertentu (Dari Puncak/Dasar), titik itu menjadi pembanding. */
+function susunSeri(c: KonteksSeri, r: Rentang, anggotaId: string | null, sejakMs: number | null): Seri {
   const jenis = anggotaId ? "saya" : "pool";
   const harian = titikHarian(c, anggotaId).filter((p) => p.ms <= c.sekarang);
   const tersedia = c.titik.filter((t) => t.ms <= c.sekarang);
   const terakhir = tersedia[tersedia.length - 1];
   const awalData = Math.min(harian[0]?.ms ?? Infinity, tersedia[0]?.ms ?? Infinity);
   const j = jenisAcuan(r);
-  const acuan = j ? transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, j) : null;
+  const acuan = sejakMs !== null ? { ms: sejakMs + 1 } : j ? transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, j) : null;
   const semua = r === "Semua" || (!!j && (!acuan || acuan.ms <= awalData));
 
   let panjang: number;

@@ -679,10 +679,16 @@ object PoolEngine {
     }
 
     /**
-     * Opsi rentang grafik: Sejak Setor hanya bila sudah setor lebih dari 1 kali (kalau 1x sama dengan Semua).
-     * Sejak Tarik hanya bila fitur tambahannya aktif dan sudah ada penarikan selesai (US-14, BR-25 a).
+     * Opsi rentang grafik, maksimal 4 tombol (NF-14 c). Sejak Setor hanya bila sudah setor lebih dari 1 kali (kalau 1x
+     * sama dengan Semua). Sejak Tarik hanya bila fitur tambahannya aktif dan sudah ada penarikan selesai, menggantikan
+     * Sejak Setor (BR-25 a). `ekstrem` (Dari Puncak/Dari Dasar) menggantikan 7H (BR-25 b).
      */
-    fun opsiRentang(permintaan: List<Permintaan>, anggotaId: String?, tarikAktif: Boolean = false): List<Rentang> {
+    fun opsiRentang(
+        permintaan: List<Permintaan>,
+        anggotaId: String?,
+        tarikAktif: Boolean = false,
+        ekstrem: Rentang? = null
+    ): List<Rentang> {
         fun jumlah(jenis: Jenis) = permintaan.count {
             it.status == StatusPermintaan.SELESAI && it.jenis == jenis && (anggotaId == null || it.anggotaId == anggotaId)
         }
@@ -693,6 +699,8 @@ object PoolEngine {
             when (it) {
                 Rentang.SETORAN_TERAKHIR -> setor
                 Rentang.TARIK_TERAKHIR -> tarik
+                Rentang.HARI_7 -> ekstrem == null
+                Rentang.DARI_PUNCAK, Rentang.DARI_DASAR -> it == ekstrem
                 else -> true
             }
         }
@@ -813,14 +821,41 @@ object PoolEngine {
     private fun intervalSetor(panjang: Long): Long =
         INTERVAL_SETOR.firstOrNull { ceil(panjang.toDouble() / it.toDouble()) <= MAKS_TITIK } ?: INTERVAL_SETOR.last()
 
-    fun seriRentang(c: KonteksSeri, r: Rentang, anggotaId: String? = null): Seri {
+    fun seriRentang(c: KonteksSeri, r: Rentang, anggotaId: String? = null, u: Satuan = Satuan.USD): Seri =
+        if (r.isEkstrem) seriEkstrem(c, r, anggotaId, u) else susunSeri(c, r, anggotaId, null)
+
+    /**
+     * Rentang Dari Puncak / Dari Dasar (BR-25 b), paritas engine.ts: titik tertinggi/terendah dicari dari seluruh data
+     * (grafik Semua) memakai nilai yang dinetralkan dari setor/tarik, lalu grafik dibangun ulang dari titik itu dengan
+     * kerapatan Setoran Terakhir. Titik awal dipindah sekali lagi ke titik ekstrem di grafik yang lebih rapat, supaya
+     * tidak ada titik yang tampil lebih tinggi dari puncak (atau lebih rendah dari dasar).
+     */
+    private fun seriEkstrem(c: KonteksSeri, r: Rentang, anggotaId: String?, u: Satuan): Seri {
+        fun pilih(s: Seri, dari: Int): Int? {
+            val a = titikAcuan(s, dari, u) ?: return null
+            return if (r == Rentang.DARI_PUNCAK) a.tertinggi.idx else a.terendah.idx
+        }
+        fun potong(s: Seri, i: Int) = s.copy(titik = s.titik.drop(i), awal = 1)
+        val semua = susunSeri(c, Rentang.SEMUA, anggotaId, null)
+        if (semua.titik.size < 2) return semua
+        val e = pilih(semua, 0)!!
+        val t0 = semua.titik[e]
+        if (t0.harian) return potong(semua, e)
+        val rapat = susunSeri(c, r, anggotaId, t0.ms)
+        val i0 = rapat.awal - 1
+        if (i0 < 0 || rapat.titik.getOrNull(i0)?.ms != t0.ms) return potong(semua, e)
+        return potong(rapat, pilih(rapat, i0) ?: i0)
+    }
+
+    /** Inti seriRentang. `sejakMs`: awal rentang di titik waktu tertentu (Dari Puncak/Dasar), titik itu jadi pembanding. */
+    private fun susunSeri(c: KonteksSeri, r: Rentang, anggotaId: String?, sejakMs: Long?): Seri {
         val jenis = if (anggotaId != null) "saya" else "pool"
         val harian = titikHarian(c, anggotaId).filter { it.ms <= c.sekarang }
         val tersedia = c.titik.filter { it.ms <= c.sekarang }
         val awalData = listOfNotNull(harian.firstOrNull()?.ms, tersedia.firstOrNull()?.ms).minOrNull()
             ?: return Seri(jenis, emptyList(), 0)
         val jAcuan = jenisAcuan(r)
-        val acuan = jAcuan?.let { transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, it) }
+        val acuan = if (sejakMs != null) (sejakMs + 1L) to "" else jAcuan?.let { transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, it) }
         val semua = r == Rentang.SEMUA || (jAcuan != null && (acuan == null || acuan.first <= awalData))
 
         val panjang: Long
@@ -975,8 +1010,9 @@ object PoolEngine {
         return Seri(jenis, out, awal, estimasiSampai)
     }
 
+    /** Rentang pendek dan Dari Puncak/Dasar ikut menggambar titik pembanding (puncak/dasar itu sendiri). */
     fun awalTampil(s: Seri, r: Rentang): Int =
-        if (r.isPendek) max(0, s.awal - 1) else s.awal
+        if (r.isPendek || r.isEkstrem) max(0, s.awal - 1) else s.awal
 
     fun kumulatif(s: Seri): List<Kumulatif> {
         val out = MutableList(s.titik.size) { Kumulatif(0.0, 0.0, 0.0, 0.0) }
@@ -1100,9 +1136,20 @@ object PoolEngine {
     fun grafikKosong(s: Seri, r: Rentang, jumlahHarian: Int): String? {
         return if (r == Rentang.JAM_24) {
             if (s.titik.size - awalTampil(s, r) < 2) "Grafik 24 jam muncul setelah ada data 10 menit." else null
-        } else {
-            if (jumlahHarian < 2) "Grafik muncul setelah ada data 2 hari." else null
-        }
+        } else if (jumlahHarian < 2) {
+            "Grafik muncul setelah ada data 2 hari."
+        } else if (r.isEkstrem && s.titik.size < 2) {
+            // titik sekarang adalah puncak/dasar itu sendiri (AC-14-03)
+            "Sedang di titik ${if (r == Rentang.DARI_PUNCAK) "tertinggi" else "terendah"} sepanjang data."
+        } else null
+    }
+
+    /** Keterangan titik awal rentang Dari Puncak/Dasar, contoh "Puncak 3 Des 2026, 14.30 WIB" (US-14 poin 2). */
+    fun keteranganEkstrem(s: Seri, r: Rentang): String? {
+        if (!r.isEkstrem || s.titik.size < 2) return null
+        val t = s.titik[0]
+        val waktu = if (t.harian) Formatters.tanggal(t.waktu) else Formatters.waktu(t.waktu)
+        return "${if (r == Rentang.DARI_PUNCAK) "Puncak" else "Dasar"} $waktu"
     }
 
     fun simulasiTarik(h: HasilPool, anggotaId: String, w: Double, set: Pengaturan): Simulasi {

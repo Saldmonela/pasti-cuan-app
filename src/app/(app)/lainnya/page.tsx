@@ -2,7 +2,7 @@
 // Lainnya: akun, tautan ke log dan kelola, pengaturan tampilan dan fitur tambahan (accordion), arti istilah (Glosarium PRD Section 2), keluar.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   IconBook,
   IconChartLine,
@@ -65,9 +65,8 @@ export default function Lainnya() {
     modeTema === "sistem" ? "Mengikuti sistem" : modeTema === "gelap" ? "Mode gelap" : "Mode terang";
   const teksKaca = !kaca.liquidGlass ? "Kaca mati" : kaca.betterPerformance ? "Mode ringan" : "Liquid Glass";
   const ringkasanTampilan = `${teksTema} · ${teksKaca}`;
-  const jumlahFitur = Object.values(fitur).filter(Boolean).length;
   const adaTarik = data.permintaan.some((p) => p.status === "selesai" && p.jenis === "tarik");
-  const SAKELAR: { kunci: keyof FiturTambahan; judul: string; ket: string }[] = [
+  const SAKELAR: { kunci: Exclude<keyof FiturTambahan, "acuanEkstrem">; judul: string; ket: string }[] = [
     {
       kunci: "tarikTerakhir",
       judul: "Rentang Sejak Tarik",
@@ -77,8 +76,8 @@ export default function Lainnya() {
     },
     {
       kunci: "titikEkstrem",
-      judul: "Persen dari tertinggi & terendah",
-      ket: "Seberapa jauh nilai sekarang dari titik tertinggi dan terendah di rentang aktif. Setor dan tarik tidak dihitung.",
+      judul: "Rentang dari puncak/dasar",
+      ket: "Tombol 7H di grafik diganti Puncak atau Dasar: grafik dan untung/rugi dihitung sejak titik tertinggi atau terendah sepanjang data. Setor dan tarik tidak dihitung.",
     },
     { kunci: "hargaSol", judul: "Harga SOL", ket: "Harga SOL dan perubahannya sepanjang rentang aktif, di bawah angka grafik." },
     {
@@ -89,6 +88,8 @@ export default function Lainnya() {
         : "Perkiraan rupiah di bawah angka grafik, memakai kurs referensi harian. Grafik tetap dalam USD/SOL.",
     },
   ];
+
+  const jumlahFitur = SAKELAR.filter((x) => fitur[x.kunci]).length;
 
   return (
     <>
@@ -302,13 +303,30 @@ export default function Lainnya() {
                 <div className="lg-acc-in" inert={!bukaFitur}>
                   <div className="lg-pref-rows">
                     {SAKELAR.map(({ kunci, judul, ket }) => (
-                      <div key={kunci} className="lg-pref-row" onClick={() => setFitur({ [kunci]: !fitur[kunci] })}>
-                        <div className="t">
-                          <span>{judul}</span>
-                          <small>{ket}</small>
+                      <Fragment key={kunci}>
+                        <div className="lg-pref-row" onClick={() => setFitur({ [kunci]: !fitur[kunci] })}>
+                          <div className="t">
+                            <span>{judul}</span>
+                            <small>{ket}</small>
+                          </div>
+                          <GlassSwitch checked={fitur[kunci]} onChange={(v) => setFitur({ [kunci]: v })} label={judul} />
                         </div>
-                        <GlassSwitch checked={fitur[kunci]} onChange={(v) => setFitur({ [kunci]: v })} label={judul} />
-                      </div>
+                        {kunci === "titikEkstrem" && fitur.titikEkstrem && (
+                          // Hanya 1 tombol rentang untuk puncak/dasar; pilihannya di sini (OQ-19)
+                          <div className="lg-pref-row theme-row">
+                            <div className="t">
+                              <span>Mulai dari</span>
+                              <small>Titik yang dipakai tombol rentang di grafik</small>
+                            </div>
+                            <Seg
+                              label="Mulai dari"
+                              nilai={fitur.acuanEkstrem === "dasar" ? "Dasar" : "Puncak"}
+                              opsi={["Puncak", "Dasar"]}
+                              onChange={(v) => setFitur({ acuanEkstrem: v === "Dasar" ? "dasar" : "puncak" })}
+                            />
+                          </div>
+                        )}
+                      </Fragment>
                     ))}
                   </div>
                 </div>

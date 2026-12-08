@@ -534,7 +534,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             sekarang = s.sekarangMs,
             set = d.pengaturan
         )
-        return PoolEngine.seriRentang(ctx, rentang, anggotaId)
+        // Dari Puncak/Dasar mencari titik ekstrem dalam satuan aktif; Bandingkan memakai USD (BR-25 b)
+        return PoolEngine.seriRentang(ctx, rentang, anggotaId, s.modeSatuan.toSatuan())
     }
 
     fun navigateTo(route: AppRoute, isTab: Boolean = false) {

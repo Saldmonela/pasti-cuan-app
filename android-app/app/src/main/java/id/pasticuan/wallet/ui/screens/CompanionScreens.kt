@@ -111,14 +111,14 @@ fun PoolScreen(
     var infoTerbuka by remember { mutableStateOf(false) }
 
     // Sejak Tarik di Pool memakai penarikan siapa pun (OQ-16)
-    val opsiRentang = remember(data.permintaan, state.fitur.tarikTerakhir) {
-        PoolEngine.opsiRentang(data.permintaan, null, state.fitur.tarikTerakhir)
+    val opsiRentang = remember(data.permintaan, state.fitur.tarikTerakhir, state.fitur.rentangEkstrem) {
+        PoolEngine.opsiRentang(data.permintaan, null, state.fitur.tarikTerakhir, state.fitur.rentangEkstrem)
     }
     LaunchedEffect(opsiRentang) {
         if (rentang !in opsiRentang) rentang = Rentang.JAM_24
     }
 
-    val seri = remember(hasil, rentang, state.sekarangMs) {
+    val seri = remember(hasil, rentang, state.sekarangMs, state.modeSatuan) {
         viewModel.seri(rentang, null)
     }
     val kosongMsg = PoolEngine.grafikKosong(seri, rentang, hasil.riwayatPool.size)
@@ -1419,11 +1419,36 @@ fun LainnyaScreen(
                         )
                         HorizontalDivider(color = c.hairline)
                         PrefSwitchRow(
-                            judul = "Persen dari tertinggi & terendah",
-                            subjudul = "Seberapa jauh nilai sekarang dari titik tertinggi dan terendah di rentang aktif. Setor dan tarik tidak dihitung.",
+                            judul = "Rentang dari puncak/dasar",
+                            subjudul = "Tombol 7H di grafik diganti Puncak atau Dasar: grafik dan untung/rugi dihitung sejak titik tertinggi atau terendah sepanjang data. Setor dan tarik tidak dihitung.",
                             checked = state.fitur.titikEkstrem,
                             onCheckedChange = { v -> viewModel.updateFitur { it.copy(titikEkstrem = v) } }
                         )
+                        if (state.fitur.titikEkstrem) {
+                            // Hanya 1 tombol rentang untuk puncak/dasar; pilihannya di sini (OQ-19)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Mulai dari", style = PastiCuanTheme.typography.body.copy(fontWeight = FontWeight.SemiBold), color = c.ink)
+                                    Text(
+                                        text = "Titik yang dipakai tombol rentang di grafik",
+                                        style = PastiCuanTheme.typography.caption,
+                                        color = c.inkMuted
+                                    )
+                                }
+                                SegmentedTrack(
+                                    options = listOf("puncak", "dasar"),
+                                    selected = if (state.fitur.acuanEkstrem == "dasar") "dasar" else "puncak",
+                                    labelMapper = { if (it == "dasar") "Dasar" else "Puncak" },
+                                    onSelect = { v -> viewModel.updateFitur { it.copy(acuanEkstrem = v) } },
+                                    fillWidth = true
+                                )
+                            }
+                        }
                         HorizontalDivider(color = c.hairline)
                         PrefSwitchRow(
                             judul = "Harga SOL",

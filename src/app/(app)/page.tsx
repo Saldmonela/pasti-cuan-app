@@ -6,7 +6,7 @@ import { IconArrowUpRight, IconCalendar, IconChevronRight, IconPlus } from "@tab
 import KartuGrafik, { useWaktuLive } from "@/components/KartuGrafik";
 import { Avatar, GagalMuat, Memuat, Stamp, StatusBanners } from "@/components/ui";
 import { arah, bertanda, persen, persenBertanda, tanggal, uang, usd } from "@/lib/format";
-import { useFitur } from "@/lib/fitur";
+import { rentangEkstrem, useFitur } from "@/lib/fitur";
 import { useStore } from "@/lib/store";
 import type { Rentang } from "@/lib/types";
 import { grafikKosong, opsiRentang, WARNA_PORSI } from "@/lib/view";
@@ -35,8 +35,8 @@ export default function Beranda() {
   const pengelola = saya.peran === "pengelola";
   const belumSetor = skenario === "belumSetor" || (!pos.punyaSetoran && pos.unit === 0);
   const riwayat = hasil.riwayat[saya.id] ?? [];
-  // Sejak Tarik hilang bila fiturnya dimatikan: kembali ke 24J (AC-14-02)
-  const opsi = opsiRentang(s.data.permintaan, saya.id, fitur.tarikTerakhir);
+  // Rentang tambahan hilang bila fiturnya dimatikan: kembali ke 24J (AC-14-02)
+  const opsi = opsiRentang(s.data.permintaan, saya.id, fitur.tarikTerakhir, rentangEkstrem(fitur));
   const r = opsi.includes(rentang) ? rentang : "24J";
   const seri = s.seri(r, saya.id);
   const kosong = grafikKosong(seri, r, riwayat.length);

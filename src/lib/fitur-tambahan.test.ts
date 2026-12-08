@@ -4,7 +4,7 @@ import { hitungPool, kumulatif, perubahanHargaSol, seriRentang, terapkanLive, ti
 import { ms, MULAI_BACA, semuaTitik, titikEstimasi } from "./onchain";
 import { dataAwal, WAKTU_AWAL } from "./seed";
 import type { DataPool, Permintaan } from "./types";
-import { labelRentang, opsiRentang } from "./view";
+import { grafikKosong, keteranganEkstrem, labelRentang, labelTombolRentang, opsiRentang } from "./view";
 
 const near = (a: number, b: number, tol = 0.01) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol + 1e-9);
 
@@ -176,5 +176,62 @@ describe("perubahan harga SOL (US-14 poin 3)", () => {
     };
     near(perubahanHargaSol(s, 2), -5);
     near(perubahanHargaSol(s, 1), 10);
+  });
+});
+
+describe("rentang Dari Puncak / Dari Dasar (BR-25 b)", () => {
+  const c = konteks(dataAwal());
+  const eps = 1e-9;
+
+  it("pool: mulai dari NAV tertinggi seluruh data, tidak ada titik yang lebih tinggi", () => {
+    const semua = seriRentang(c, "Semua", null);
+    const s = seriRentang(c, "Dari Puncak", null);
+    expect(s.awal).toBe(1);
+    expect(s.titik.length).toBeGreaterThan(1);
+    const puncak = s.titik[0].nav;
+    expect(puncak).toBeGreaterThanOrEqual(Math.max(...semua.titik.map((t) => t.nav)) - eps);
+    for (const t of s.titik) expect(t.nav).toBeLessThanOrEqual(puncak + eps);
+    // persen rentang = NAV sekarang / NAV puncak − 1
+    near(kumulatif(s).at(-1)!.persenUsd, (s.titik.at(-1)!.nav / puncak - 1) * 100, 1e-6);
+  });
+
+  it("pool: Dari Dasar mulai dari NAV terendah seluruh data", () => {
+    const semua = seriRentang(c, "Semua", null);
+    const s = seriRentang(c, "Dari Dasar", null);
+    const dasar = s.titik[0].nav;
+    expect(dasar).toBeLessThanOrEqual(Math.min(...semua.titik.map((t) => t.nav)) + eps);
+    for (const t of s.titik) expect(t.nav).toBeGreaterThanOrEqual(dasar - eps);
+  });
+
+  it("pool SOL: puncak dicari dari NAV dalam SOL", () => {
+    const s = seriRentang(c, "Dari Puncak", null, "SOL");
+    const nSol = (t: TitikSeri) => t.nav / t.harga;
+    for (const t of s.titik) expect(nSol(t)).toBeLessThanOrEqual(nSol(s.titik[0]) + eps);
+  });
+
+  it("saya: untung/rugi sejak puncak tidak pernah positif, sejak dasar tidak pernah negatif", () => {
+    const p = kumulatif(seriRentang(c, "Dari Puncak", "salman"));
+    const d = kumulatif(seriRentang(c, "Dari Dasar", "salman"));
+    for (const k of p) expect(k.ruUsd).toBeLessThanOrEqual(eps);
+    for (const k of d) expect(k.ruUsd).toBeGreaterThanOrEqual(-eps);
+  });
+
+  it("opsiRentang: Puncak/Dasar menggantikan 7H, tetap paling banyak 4 tombol", () => {
+    const d = dataAwal();
+    expect(opsiRentang(d.permintaan, "salman", false, "Dari Puncak")).toEqual(["24J", "Dari Puncak", "Setoran Terakhir", "Semua"]);
+    d.permintaan.push(tarik("tk1", "salman", "2026-11-11", 50));
+    expect(opsiRentang(d.permintaan, "salman", true, "Dari Dasar")).toEqual(["24J", "Dari Dasar", "Tarik Terakhir", "Semua"]);
+    expect(opsiRentang(d.permintaan, "salman", true)).toContain("7H");
+  });
+
+  it("titik sekarang adalah puncaknya: pesan pengganti grafik dan keterangan titik awal", () => {
+    const satu: Seri = { jenis: "pool", titik: [t({ usd: 100, nav: 1 })], awal: 1 };
+    expect(grafikKosong(satu, "Dari Puncak", 5)).toBe("Sedang di titik tertinggi sepanjang data.");
+    expect(grafikKosong(satu, "Dari Dasar", 5)).toBe("Sedang di titik terendah sepanjang data.");
+    const s = seriRentang(c, "Dari Puncak", null);
+    expect(grafikKosong(s, "Dari Puncak", 5)).toBeNull();
+    expect(keteranganEkstrem(s, "Dari Puncak")).toMatch(/^Puncak \d+ \w+ 2026, \d{2}\.\d{2} WIB$/);
+    expect(labelTombolRentang("Dari Puncak")).toBe("Puncak");
+    expect(labelRentang("Dari Dasar")).toBe("Dari Dasar");
   });
 });

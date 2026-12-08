@@ -70,8 +70,8 @@ fun BerandaScreen(
     val saya = state.saya ?: return
 
     var rentang by rememberSaveable(saya.id) { mutableStateOf(Rentang.JAM_24) }
-    val opsiRentang = remember(data.permintaan, saya.id, state.fitur.tarikTerakhir) {
-        PoolEngine.opsiRentang(data.permintaan, saya.id, state.fitur.tarikTerakhir)
+    val opsiRentang = remember(data.permintaan, saya.id, state.fitur.tarikTerakhir, state.fitur.rentangEkstrem) {
+        PoolEngine.opsiRentang(data.permintaan, saya.id, state.fitur.tarikTerakhir, state.fitur.rentangEkstrem)
     }
     LaunchedEffect(opsiRentang) {
         if (rentang !in opsiRentang) rentang = Rentang.JAM_24
@@ -81,7 +81,7 @@ fun BerandaScreen(
     val isPengelola = saya.peran == Peran.PENGELOLA
     val belumSetor = !pos.punyaSetoran && pos.unit == 0.0
     val riwayat = hasil.riwayat[saya.id] ?: emptyList()
-    val seri = remember(hasil, rentang, saya.id, state.sekarangMs) {
+    val seri = remember(hasil, rentang, saya.id, state.sekarangMs, state.modeSatuan) {
         viewModel.seri(rentang, saya.id)
     }
     val kosongMsg = PoolEngine.grafikKosong(seri, rentang, riwayat.size)

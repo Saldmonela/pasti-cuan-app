@@ -82,9 +82,7 @@ fun ChartCanvas(
     chartKey: String,
     accessibilityLabel: String,
     modifier: Modifier = Modifier,
-    formatNilai: ((Double) -> String)? = null,
-    /** Posisi penanda tertinggi & terendah dari luar (fitur titik acuan, BR-25 b). Default: nilai garis. */
-    ekstremIdx: Pair<Int, Int>? = null
+    formatNilai: ((Double) -> String)? = null
 ) {
     val c = PastiCuanTheme.colors
     val kaca = PastiCuanTheme.kaca
@@ -391,19 +389,12 @@ fun ChartCanvas(
                     if (v1[k] > v1[hiIdx]) hiIdx = k
                     if (v1[k] < v1[loIdx]) loIdx = k
                 }
-                if (ekstremIdx != null) {
-                    if (ekstremIdx.first in 0..l) hiIdx = ekstremIdx.first
-                    if (ekstremIdx.second in 0..l) loIdx = ekstremIdx.second
-                }
                 if (hiIdx != loIdx) {
                     val teksHi = formatNilai(v1[hiIdx])
                     val teksLo = formatNilai(v1[loIdx])
                     val yHi = mapY(v1[hiIdx])
                     val yLo = mapY(v1[loIdx])
-                    // Label tidak bertumpuk bila berjauhan secara vertikal, atau (titik acuan dari luar) secara horizontal
-                    val renggang = abs(yLo - yHi) >= 12.dp.toPx() ||
-                        (ekstremIdx != null && abs(mapX(loIdx) - mapX(hiIdx)) >= plotW * 0.2f)
-                    if (teksHi != teksLo && renggang) {
+                    if (teksHi != teksLo && abs(yLo - yHi) >= 12.dp.toPx()) {
                         for ((idx, teks) in listOf(hiIdx to teksHi, loIdx to teksLo)) {
                             val vx = mapX(idx)
                             val vy = mapY(v1[idx])
