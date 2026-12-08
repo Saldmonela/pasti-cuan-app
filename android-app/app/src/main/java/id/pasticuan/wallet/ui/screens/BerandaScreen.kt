@@ -70,8 +70,8 @@ fun BerandaScreen(
     val saya = state.saya ?: return
 
     var rentang by rememberSaveable(saya.id) { mutableStateOf(Rentang.JAM_24) }
-    val opsiRentang = remember(data.permintaan, saya.id) {
-        PoolEngine.opsiRentang(data.permintaan, saya.id)
+    val opsiRentang = remember(data.permintaan, saya.id, state.fitur.tarikTerakhir) {
+        PoolEngine.opsiRentang(data.permintaan, saya.id, state.fitur.tarikTerakhir)
     }
     LaunchedEffect(opsiRentang) {
         if (rentang !in opsiRentang) rentang = Rentang.JAM_24
@@ -163,6 +163,7 @@ fun BerandaScreen(
                     rentang = rentang,
                     opsiRentang = opsiRentang,
                     onRentangChange = { rentang = it },
+                    fitur = state.fitur,
                     kosongMessage = kosongMsg
                 ) {
                     Spacer(Modifier.height(16.dp))

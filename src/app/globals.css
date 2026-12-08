@@ -285,10 +285,21 @@ html[data-lg-reduce-motion="on"] .sk::after { display: none; }
 
 /* Kartu grafik (US-08, US-12 v1.2): kontrol satuan ikon, angka ganda Bandingkan, chip transaksi saat scrub */
 .card-top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-sm); margin-top: -6px; }
+/* Layar sempit atau font HP diperbesar: label yang turun baris, kontrol satuan tetap satu baris */
+.card-top .lb { min-width: 0; overflow-wrap: anywhere; }
+.card-top .seg.ikon { flex: none; flex-wrap: nowrap; }
 .seg.ikon button { min-width: 44px; min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
 .seg.ikon .duo { display: inline-flex; align-items: center; gap: 0; }
-.big-row { display: flex; align-items: center; gap: var(--s-xs); }
+.big-row { display: flex; align-items: center; gap: var(--s-xs); container-type: inline-size; }
 .big-row .big { min-width: 0; }
+/* Angka besar mengecil mengikuti lebar kartu supaya tidak terpotong di tengah angka (NF-14 b).
+   --n = jumlah karakter angka terpanjang di rentang (diisi KartuGrafik), 0,6 em = lebar karakter terlebar Inter 800 */
+.big-row .big { --rsv: 0px; white-space: nowrap; font-size: clamp(24px, calc((100cqi - var(--rsv)) / (var(--n, 10) * 0.6)), 40px); }
+.big-row:has(> :nth-child(2)) .big { --rsv: 52px; }
+/* Fitur tambahan (US-14): baris tertinggi/terendah dan harga SOL */
+.acuan { margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.acuan[data-sembunyi="true"] { visibility: hidden; }
+.stamp.harga-sol { font-variant-numeric: tabular-nums; }
 .duo-big { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-xs) var(--s-xl); margin: var(--s-xs) 0 6px; }
 .fig-duo { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s-sm); }

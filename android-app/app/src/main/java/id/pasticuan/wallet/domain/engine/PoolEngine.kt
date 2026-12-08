@@ -678,19 +678,37 @@ object PoolEngine {
         )
     }
 
-    fun opsiRentang(permintaan: List<Permintaan>, anggotaId: String?): List<Rentang> {
-        val jumlahSetor = permintaan.count {
-            it.status == StatusPermintaan.SELESAI &&
-                it.jenis == Jenis.SETOR &&
-                (anggotaId == null || it.anggotaId == anggotaId)
+    /**
+     * Opsi rentang grafik: Sejak Setor hanya bila sudah setor lebih dari 1 kali (kalau 1x sama dengan Semua).
+     * Sejak Tarik hanya bila fitur tambahannya aktif dan sudah ada penarikan selesai (US-14, BR-25 a).
+     */
+    fun opsiRentang(permintaan: List<Permintaan>, anggotaId: String?, tarikAktif: Boolean = false): List<Rentang> {
+        fun jumlah(jenis: Jenis) = permintaan.count {
+            it.status == StatusPermintaan.SELESAI && it.jenis == jenis && (anggotaId == null || it.anggotaId == anggotaId)
         }
-        return if (jumlahSetor > 1) Rentang.entries else Rentang.entries.filter { it != Rentang.SETORAN_TERAKHIR }
+        val setor = jumlah(Jenis.SETOR) > 1
+        val tarik = tarikAktif && jumlah(Jenis.TARIK) > 0
+        return Rentang.entries.filter {
+            when (it) {
+                Rentang.SETORAN_TERAKHIR -> setor
+                Rentang.TARIK_TERAKHIR -> tarik
+                else -> true
+            }
+        }
     }
 
-    private fun setoranTerakhir(permintaan: List<Permintaan>, anggotaId: String?, jam: String): Pair<Long, String>? {
+    /** Rentang yang mulai dari transaksi selesai terakhir: Sejak Setor, atau Sejak Tarik (BR-25 a). */
+    private fun jenisAcuan(r: Rentang): Jenis? = when (r) {
+        Rentang.SETORAN_TERAKHIR -> Jenis.SETOR
+        Rentang.TARIK_TERAKHIR -> Jenis.TARIK
+        else -> null
+    }
+
+    /** Transaksi selesai terakhir milik anggota, atau milik siapa pun di pool bila anggotaId null (OQ-16). */
+    private fun transaksiTerakhir(permintaan: List<Permintaan>, anggotaId: String?, jam: String, jenis: Jenis): Pair<Long, String>? {
         var akhir: Pair<Long, String>? = null
         for (p in permintaan) {
-            if (p.status != StatusPermintaan.SELESAI || p.jenis != Jenis.SETOR) continue
+            if (p.status != StatusPermintaan.SELESAI || p.jenis != jenis) continue
             if (anggotaId != null && p.anggotaId != anggotaId) continue
             if (p.tanggalEfektif.isNullOrBlank() && !p.isOnchainTx) continue
             val t = waktuEfektifMs(p, jam)
@@ -800,8 +818,9 @@ object PoolEngine {
         val tersedia = c.titik.filter { it.ms <= c.sekarang }
         val awalData = listOfNotNull(harian.firstOrNull()?.ms, tersedia.firstOrNull()?.ms).minOrNull()
             ?: return Seri(jenis, emptyList(), 0)
-        val setor = if (r == Rentang.SETORAN_TERAKHIR) setoranTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot) else null
-        val semua = r == Rentang.SEMUA || (r == Rentang.SETORAN_TERAKHIR && (setor == null || setor.first <= awalData))
+        val jAcuan = jenisAcuan(r)
+        val acuan = jAcuan?.let { transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, it) }
+        val semua = r == Rentang.SEMUA || (jAcuan != null && (acuan == null || acuan.first <= awalData))
 
         val panjang: Long
         val langkah: Long
@@ -812,9 +831,9 @@ object PoolEngine {
                 langkah = intervalSemua(panjang)
                 mulai = awalData - 1L
             }
-            r == Rentang.SETORAN_TERAKHIR && setor != null -> {
-                mulai = setor.first - 1L
-                panjang = max(c.sekarang - setor.first, MENIT)
+            acuan != null -> {
+                mulai = acuan.first - 1L
+                panjang = max(c.sekarang - acuan.first, MENIT)
                 langkah = intervalSetor(panjang)
             }
             r == Rentang.JAM_24 -> {
@@ -860,7 +879,7 @@ object PoolEngine {
             }
             if (titik.isEmpty()) return Seri(jenis, titik, 0)
             val tglBatas = when (r) {
-                Rentang.SETORAN_TERAKHIR -> setor?.second
+                Rentang.SETORAN_TERAKHIR, Rentang.TARIK_TERAKHIR -> acuan?.second
                 Rentang.HARI_7 -> Formatters.tambahHari(titik.last().waktu.substring(0, 10), -6)
                 else -> null
             }
@@ -995,6 +1014,64 @@ object PoolEngine {
             out[i] = Kumulatif(ruUsd, ruSol, pUsd, pSol)
         }
         return out
+    }
+
+    data class Acuan(
+        /** Indeks titik acuan di `seri.titik`. */
+        val idx: Int,
+        /** Perubahan dari titik acuan sampai titik terakhir, dalam satuan yang diminta. */
+        val jumlah: Double,
+        val persen: Double,
+        /** Titik terakhir adalah titik acuan itu sendiri ("Sedang di titik tertinggi"). */
+        val sekarang: Boolean
+    )
+
+    data class TitikEkstrem(val tertinggi: Acuan, val terendah: Acuan)
+
+    /**
+     * Titik tertinggi dan terendah di antara titik yang tampil (indeks [mulai] sampai akhir), dihitung dari nilai yang
+     * sudah dinetralkan dari setor/tarik (BR-25 b): pool memakai NAV dalam satuan aktif, grafik saya memakai untung/rugi
+     * kumulatif BR-16. Persen dan jumlah = perubahan dari titik itu sampai titik terakhir. Paritas titikAcuan() di engine.ts.
+     */
+    fun titikAcuan(s: Seri, mulai: Int, u: Satuan): TitikEkstrem? {
+        val n = s.titik.size
+        val dari = max(0, mulai)
+        if (n - dari < 2) return null
+        val k = kumulatif(s)
+        fun ru(i: Int) = if (u == Satuan.USD) k[i].ruUsd else k[i].ruSol
+        val pool = s.jenis == "pool"
+        fun nav(i: Int) = if (u == Satuan.USD) s.titik[i].nav else s.titik[i].nav / s.titik[i].harga
+        fun ukur(i: Int) = if (pool) nav(i) else ru(i)
+        var hi = dari
+        var lo = dari
+        for (i in dari + 1 until n) {
+            if (ukur(i) >= ukur(hi)) hi = i
+            if (ukur(i) <= ukur(lo)) lo = i
+        }
+        val akhir = n - 1
+        fun dariTitik(i: Int): Acuan {
+            val jumlah = ru(akhir) - ru(i)
+            val persen = if (pool) {
+                (nav(akhir) / nav(i) - 1.0) * 100.0
+            } else {
+                var setor = 0.0
+                for (j in i + 1..akhir) {
+                    val a = s.titik[j].arusUsd
+                    if (a > 0) setor += if (u == Satuan.USD) a else a / s.titik[j].harga
+                }
+                val dasar = (if (u == Satuan.USD) s.titik[i].usd else s.titik[i].sol) + setor
+                if (dasar != 0.0) 100.0 * jumlah / dasar else 0.0
+            }
+            return Acuan(i, jumlah, if (i == akhir) 0.0 else persen, i == akhir)
+        }
+        return TitikEkstrem(dariTitik(hi), dariTitik(lo))
+    }
+
+    /** Perubahan harga SOL (%) dari pembanding awal rentang sampai titik ke-i (US-14 poin 3). */
+    fun perubahanHargaSol(s: Seri, i: Int): Double {
+        val dasar = s.titik.getOrNull(max(0, s.awal - 1))?.harga ?: return 0.0
+        val h = s.titik.getOrNull(i)?.harga ?: return 0.0
+        return if (dasar != 0.0) (h / dasar - 1.0) * 100.0 else 0.0
     }
 
     fun chipTransaksi(p: TitikSeri, jenisSeri: String): List<String> {

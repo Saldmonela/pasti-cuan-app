@@ -593,14 +593,18 @@ export interface Seri {
 }
 
 export function tanggalAwalRentang(terakhir: Tanggal, r: Rentang): Tanggal | null {
-  if (r === "Semua" || r === "24J" || r === "Setoran Terakhir") return null;
+  if (r === "Semua" || r === "24J" || r === "Setoran Terakhir" || r === "Tarik Terakhir") return null;
   return tambahHari(terakhir, -6);
 }
 
-function setoranTerakhir(permintaan: Permintaan[], anggotaId: string | null, jam: string): { ms: number; tanggal: Tanggal } | null {
+/** Rentang yang mulai dari transaksi selesai terakhir: Setoran Terakhir, atau Tarik Terakhir (BR-25 a). */
+const jenisAcuan = (r: Rentang): Jenis | null => (r === "Setoran Terakhir" ? "setor" : r === "Tarik Terakhir" ? "tarik" : null);
+
+/** Transaksi selesai terakhir milik anggota, atau milik siapa pun di pool bila anggotaId null (OQ-16). */
+function transaksiTerakhir(permintaan: Permintaan[], anggotaId: string | null, jam: string, jenis: Jenis): { ms: number; tanggal: Tanggal } | null {
   let akhir: { ms: number; tanggal: Tanggal } | null = null;
   for (const p of permintaan) {
-    if (p.status !== "selesai" || p.jenis !== "setor") continue;
+    if (p.status !== "selesai" || p.jenis !== jenis) continue;
     if (anggotaId && p.anggotaId !== anggotaId) continue;
     if (!p.tanggalEfektif && !isOnchainTx(p)) continue;
     const t = waktuEfektifMs(p, jam);
@@ -707,13 +711,13 @@ function titikUjung(c: KonteksSeri, ti: TitikNilai, sebelum: TitikSeri, anggotaI
 }
 
 /** Interval tiap rentang (BR-21): target 150-365 titik, sama untuk USD dan SOL. */
-const INTERVAL: Record<Exclude<Rentang, "Semua" | "Setoran Terakhir">, { panjang: number; langkah: number }> = {
+const INTERVAL: Record<"24J" | "7H", { panjang: number; langkah: number }> = {
   "24J": { panjang: 24 * 60 * MENIT, langkah: 5 * MENIT },
   "7H": { panjang: 7 * 24 * 60 * MENIT, langkah: 30 * MENIT },
 };
 /** Pilihan interval rentang Semua: yang terkecil dengan jumlah titik <= 365. */
 const INTERVAL_SEMUA = [2, 4, 6, 12, 24].map((j) => j * 60 * MENIT);
-/** Pilihan interval rentang Setoran Terakhir: termasuk 30m/1j untuk jarak hari yang lebih singkat. */
+/** Pilihan interval rentang Setoran/Tarik Terakhir: termasuk 30m/1j untuk jarak hari yang lebih singkat. */
 const INTERVAL_SETOR = [30, 60, 120, 240, 360, 720, 1440].map((m) => m * MENIT);
 export const MAKS_TITIK = 365;
 const OFFSET_WIB = 7 * 60 * MENIT;
@@ -736,8 +740,9 @@ function seriHarianDenganUjung(c: KonteksSeri, r: Rentang, anggotaId: string | n
     if (u) titik.push(u);
   }
   if (!titik.length) return { jenis, titik, awal: 0 };
-  const tglSetor = r === "Setoran Terakhir" ? setoranTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot)?.tanggal : null;
-  const tgl = tglSetor ?? tanggalAwalRentang(titik[titik.length - 1].waktu.slice(0, 10), r);
+  const j = jenisAcuan(r);
+  const tglAcuan = j ? transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, j)?.tanggal : null;
+  const tgl = tglAcuan ?? tanggalAwalRentang(titik[titik.length - 1].waktu.slice(0, 10), r);
   const batas = tgl ? ms(tgl) : -Infinity;
   const awal = Math.max(0, titik.findIndex((p) => p.ms >= batas));
   return { jenis, titik, awal };
@@ -756,8 +761,9 @@ export function seriRentang(c: KonteksSeri, r: Rentang, anggotaId: string | null
   const tersedia = c.titik.filter((t) => t.ms <= c.sekarang);
   const terakhir = tersedia[tersedia.length - 1];
   const awalData = Math.min(harian[0]?.ms ?? Infinity, tersedia[0]?.ms ?? Infinity);
-  const setor = r === "Setoran Terakhir" ? setoranTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot) : null;
-  const semua = r === "Semua" || (r === "Setoran Terakhir" && (!setor || setor.ms <= awalData));
+  const j = jenisAcuan(r);
+  const acuan = j ? transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, j) : null;
+  const semua = r === "Semua" || (!!j && (!acuan || acuan.ms <= awalData));
 
   let panjang: number;
   let langkah: number;
@@ -767,12 +773,12 @@ export function seriRentang(c: KonteksSeri, r: Rentang, anggotaId: string | null
     panjang = Math.max(c.sekarang - awalData, MENIT);
     langkah = intervalSemua(panjang);
     mulai = awalData - 1;
-  } else if (r === "Setoran Terakhir" && setor) {
-    mulai = setor.ms - 1;
-    panjang = Math.max(c.sekarang - setor.ms, MENIT);
+  } else if (acuan) {
+    mulai = acuan.ms - 1;
+    panjang = Math.max(c.sekarang - acuan.ms, MENIT);
     langkah = intervalSetor(panjang);
   } else {
-    ({ panjang, langkah } = INTERVAL[r as Exclude<Rentang, "Semua" | "Setoran Terakhir">]);
+    ({ panjang, langkah } = INTERVAL[r as "24J" | "7H"]);
     // awal rentang dibulatkan ke batas kelompok: jumlah kelompok tidak melebihi target + 1 pembanding
     mulai = Math.ceil((c.sekarang - panjang + OFFSET_WIB) / langkah) * langkah - OFFSET_WIB;
   }
@@ -917,6 +923,62 @@ export function untungRugi(s: Seri, u: Satuan): { jumlah: number; persen: number
   const k = kumulatif(s).at(-1);
   if (!k) return { jumlah: 0, persen: 0 };
   return u === "USD" ? { jumlah: k.ruUsd, persen: k.persenUsd } : { jumlah: k.ruSol, persen: k.persenSol };
+}
+
+export interface Acuan {
+  /** Indeks titik acuan di `seri.titik`. */
+  idx: number;
+  /** Perubahan dari titik acuan sampai titik terakhir, dalam satuan yang diminta. */
+  jumlah: number;
+  persen: number;
+  /** Titik terakhir adalah titik acuan itu sendiri ("Sedang di titik tertinggi"). */
+  sekarang: boolean;
+}
+
+/**
+ * Titik tertinggi dan terendah di antara titik yang tampil (indeks `mulai` sampai akhir), dihitung dari nilai yang
+ * sudah dinetralkan dari setor/tarik (BR-25 b): pool memakai NAV dalam satuan aktif, grafik saya memakai untung/rugi
+ * kumulatif BR-16. Persen dan jumlah = perubahan dari titik itu sampai titik terakhir. Nilai sama: dipakai yang terakhir.
+ */
+export function titikAcuan(s: Seri, mulai: number, u: Satuan): { tertinggi: Acuan; terendah: Acuan } | null {
+  const n = s.titik.length;
+  const dari = Math.max(0, mulai);
+  if (n - dari < 2) return null;
+  const k = kumulatif(s);
+  const ru = (i: number) => (u === "USD" ? k[i].ruUsd : k[i].ruSol);
+  const pool = s.jenis === "pool";
+  const nav = (i: number) => (u === "USD" ? s.titik[i].nav : s.titik[i].nav / s.titik[i].harga);
+  const ukur = pool ? nav : ru;
+  let hi = dari;
+  let lo = dari;
+  for (let i = dari + 1; i < n; i++) {
+    if (ukur(i) >= ukur(hi)) hi = i;
+    if (ukur(i) <= ukur(lo)) lo = i;
+  }
+  const akhir = n - 1;
+  const dariTitik = (i: number): Acuan => {
+    const jumlah = ru(akhir) - ru(i);
+    let persen: number;
+    if (pool) persen = (nav(akhir) / nav(i) - 1) * 100;
+    else {
+      let setor = 0;
+      for (let j = i + 1; j <= akhir; j++) {
+        const a = s.titik[j].arusUsd;
+        if (a > 0) setor += u === "USD" ? a : a / s.titik[j].harga;
+      }
+      const dasar = (u === "USD" ? s.titik[i].usd : s.titik[i].sol) + setor;
+      persen = dasar ? (100 * jumlah) / dasar : 0;
+    }
+    return { idx: i, jumlah, persen: i === akhir ? 0 : persen, sekarang: i === akhir };
+  };
+  return { tertinggi: dariTitik(hi), terendah: dariTitik(lo) };
+}
+
+/** Perubahan harga SOL (%) dari pembanding awal rentang sampai titik ke-i (US-14 poin 3). */
+export function perubahanHargaSol(s: Seri, i: number): number {
+  const dasar = s.titik[Math.max(0, s.awal - 1)]?.harga;
+  const h = s.titik[i]?.harga;
+  return dasar && h ? (h / dasar - 1) * 100 : 0;
 }
 
 /** Seri harian saja (tanpa titik nilai), dipakai golden test riwayat impor. 7H = 7 snapshot terakhir. */

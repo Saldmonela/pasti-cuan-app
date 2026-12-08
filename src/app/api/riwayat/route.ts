@@ -10,6 +10,9 @@ const RENTANG_MAP: Record<string, Rentang> = {
   "setoran terakhir": "Setoran Terakhir",
   setoran_terakhir: "Setoran Terakhir",
   "setoran-terakhir": "Setoran Terakhir",
+  "tarik terakhir": "Tarik Terakhir",
+  tarik_terakhir: "Tarik Terakhir",
+  "tarik-terakhir": "Tarik Terakhir",
   semua: "Semua",
 };
 
@@ -25,7 +28,7 @@ export async function GET(request: Request) {
     }
     const rentang = RENTANG_MAP[rentangParam];
     if (!rentang) {
-      throw new ApiError(400, "VALIDASI", "Parameter rentang harus 24j, 7h, setoran_terakhir, atau semua.");
+      throw new ApiError(400, "VALIDASI", "Parameter rentang harus 24j, 7h, setoran_terakhir, tarik_terakhir, atau semua.");
     }
 
     const ctx = await loadPoolContext({ includeArusDetails: true });

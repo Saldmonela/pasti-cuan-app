@@ -3,6 +3,7 @@ package id.pasticuan.wallet.data.local
 import android.content.Context
 import id.pasticuan.wallet.data.remote.PosisiResponse
 import id.pasticuan.wallet.data.remote.SupabaseSession
+import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.ModeSatuan
 import id.pasticuan.wallet.ui.theme.ModeTema
 import id.pasticuan.wallet.ui.theme.PengaturanKaca
@@ -98,11 +99,21 @@ class LocalAppStore(context: Context) {
         prefs.edit().putString(KEY_UI_PREFS, json.encodeToString(payload)).apply()
     }
 
+    fun loadFiturTambahan(): FiturTambahan {
+        val raw = prefs.getString(KEY_FITUR, null) ?: return FiturTambahan()
+        return runCatching { json.decodeFromString<FiturTambahan>(raw) }.getOrDefault(FiturTambahan())
+    }
+
+    fun saveFiturTambahan(fitur: FiturTambahan) {
+        prefs.edit().putString(KEY_FITUR, json.encodeToString(fitur)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "pasti_cuan_live_store"
         private const val KEY_SESSION = "supabase_session_v1"
         private const val KEY_PKCE_VERIFIER = "pkce_verifier_v1"
         private const val KEY_CACHED_POSISI = "cached_posisi_v1"
         private const val KEY_UI_PREFS = "ui_prefs_v1"
+        private const val KEY_FITUR = "fitur_tambahan_v1"
     }
 }

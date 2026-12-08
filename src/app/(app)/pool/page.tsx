@@ -6,6 +6,7 @@ import { IconAlertTriangle, IconCircleCheck, IconInfoCircle } from "@tabler/icon
 import KartuGrafik, { useWaktuLive } from "@/components/KartuGrafik";
 import { GagalMuat, Memuat, PageHeader, StatusBanners } from "@/components/ui";
 import { arah, bertanda, persen, tanggal, uang, usd } from "@/lib/format";
+import { useFitur } from "@/lib/fitur";
 import { useStore } from "@/lib/store";
 import type { Rentang } from "@/lib/types";
 import { grafikKosong, opsiRentang, WARNA_PORSI } from "@/lib/view";
@@ -15,12 +16,16 @@ export default function Pool() {
   const [rentang, setRentang] = useState<Rentang>("24J");
   const [info, setInfo] = useState(false);
   const waktuLive = useWaktuLive();
+  const fitur = useFitur();
   if (!saya) return null;
   if (skenario === "memuat") return (<><PageHeader judul="Pool" /><main><Memuat kartu={3} /></main></>);
   if (skenario === "gagal") return (<><PageHeader judul="Pool" /><main><GagalMuat /></main></>);
 
-  const seri = seriRentang(rentang);
-  const kosong = grafikKosong(seri, rentang, hasil.riwayatPool.length);
+  // Sejak Tarik di Pool memakai penarikan siapa pun (OQ-16); hilang bila fiturnya dimatikan, kembali ke 24J
+  const opsi = opsiRentang(data.permintaan, null, fitur.tarikTerakhir);
+  const r = opsi.includes(rentang) ? rentang : "24J";
+  const seri = seriRentang(r);
+  const kosong = grafikKosong(seri, r, hasil.riwayatPool.length);
   const live = hasil.live;
   const jamLive = live ? live.dibacaPada.slice(11, 16).replace(":", ".") : null;
   // angka besar = isi wallet, sama dengan Jupiter; nilai disesuaikan hanya untuk NAV (BR-19)
@@ -77,9 +82,9 @@ export default function Pool() {
           waktuLive={waktuLive}
           mode={mode}
           onMode={setMode}
-          rentang={rentang}
+          rentang={r}
           onRentang={setRentang}
-          opsi={opsiRentang(data.permintaan, null)}
+          opsi={opsi}
           kosong={kosong}
           gagal={skenario === "grafikGagal"}
           onCobaLagi={() => setSkenario("normal")}

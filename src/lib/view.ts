@@ -5,12 +5,21 @@ import { RENTANG, type Permintaan, type Rentang } from "./types";
 
 export const pendek = (r: Rentang) => r === "24J" || r === "7H";
 
-/** Opsi rentang grafik: "Setoran Terakhir" hanya tampil bila sudah setor lebih dari 1 kali (kalau 1x sama dengan Semua). */
-export function opsiRentang(permintaan: Permintaan[], anggotaId: string | null): Rentang[] {
-  const jumlahSetor = permintaan.filter(
-    (p) => p.status === "selesai" && p.jenis === "setor" && (!anggotaId || p.anggotaId === anggotaId),
-  ).length;
-  return jumlahSetor > 1 ? RENTANG : RENTANG.filter((r) => r !== "Setoran Terakhir");
+/**
+ * Opsi rentang grafik: "Setoran Terakhir" hanya tampil bila sudah setor lebih dari 1 kali (kalau 1x sama dengan Semua).
+ * "Tarik Terakhir" hanya tampil bila fitur tambahannya aktif dan sudah ada penarikan selesai (US-14, BR-25 a).
+ */
+export function opsiRentang(permintaan: Permintaan[], anggotaId: string | null, tarikAktif = false): Rentang[] {
+  const jumlah = (jenis: "setor" | "tarik") =>
+    permintaan.filter((p) => p.status === "selesai" && p.jenis === jenis && (!anggotaId || p.anggotaId === anggotaId)).length;
+  const setor = jumlah("setor") > 1;
+  const tarik = tarikAktif && jumlah("tarik") > 0;
+  return RENTANG.filter((r) => (r === "Setoran Terakhir" ? setor : r === "Tarik Terakhir" ? tarik : true));
+}
+
+/** Label tombol rentang, diringkas supaya 5 pilihan muat di layar sempit (OQ-18, NF-14 c). */
+export function labelRentang(r: Rentang): string {
+  return r === "Setoran Terakhir" ? "Sejak Setor" : r === "Tarik Terakhir" ? "Sejak Tarik" : r;
 }
 
 /** Indeks titik pertama yang digambar: rentang pendek ikut menampilkan titik pembanding di awal. */

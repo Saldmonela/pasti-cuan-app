@@ -15,12 +15,25 @@ import { jam, selisihHari, tanggal, waktu } from "@/lib/format";
 import type { Status } from "@/lib/types";
 
 // ---------- kontrol segmen ----------
-export function Seg<T extends string>({ label, nilai, opsi, onChange }: { label: string; nilai: T; opsi: T[]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({
+  label,
+  nilai,
+  opsi,
+  onChange,
+  labelOpsi,
+}: {
+  label: string;
+  nilai: T;
+  opsi: T[];
+  onChange: (v: T) => void;
+  /** Teks tombol bila berbeda dari nilainya (contoh rentang "Setoran Terakhir" tampil "Sejak Setor"). */
+  labelOpsi?: (v: T) => string;
+}) {
   return (
     <div className="seg" role="group" aria-label={label}>
       {opsi.map((o) => (
         <button key={o} type="button" aria-pressed={o === nilai} onClick={() => onChange(o)}>
-          {o}
+          {labelOpsi ? labelOpsi(o) : o}
         </button>
       ))}
     </div>

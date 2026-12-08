@@ -1,10 +1,11 @@
 "use client";
-// Lainnya: akun, tautan ke log dan kelola, pengaturan tampilan (accordion), arti istilah (Glosarium PRD Section 2), keluar.
+// Lainnya: akun, tautan ke log dan kelola, pengaturan tampilan dan fitur tambahan (accordion), arti istilah (Glosarium PRD Section 2), keluar.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   IconBook,
+  IconChartLine,
   IconChevronRight,
   IconHistory,
   IconLayoutDashboard,
@@ -15,6 +16,7 @@ import {
 import { GlassSwitch } from "@/components/GlassSwitch";
 import { PageHeader, Seg } from "@/components/ui";
 import { tanggal } from "@/lib/format";
+import { type FiturTambahan, setFitur, useFitur } from "@/lib/fitur";
 import { useStore } from "@/lib/store";
 import { type ModeTema, useTema } from "@/lib/theme";
 
@@ -46,6 +48,8 @@ export default function Lainnya() {
   const { saya, data, keluar, hasil } = useStore();
   const { mode: modeTema, setMode: setModeTema, kaca, setKaca } = useTema();
   const [bukaTampilan, setBukaTampilan] = useState(false);
+  const [bukaFitur, setBukaFitur] = useState(false);
+  const fitur = useFitur();
   const router = useRouter();
   if (!saya) return null;
   const pos = hasil.posisi.find((p) => p.id === saya.id)!;
@@ -59,6 +63,23 @@ export default function Lainnya() {
     modeTema === "sistem" ? "Mengikuti sistem" : modeTema === "gelap" ? "Mode gelap" : "Mode terang";
   const teksKaca = !kaca.liquidGlass ? "Kaca mati" : kaca.betterPerformance ? "Mode ringan" : "Liquid Glass";
   const ringkasanTampilan = `${teksTema} · ${teksKaca}`;
+  const jumlahFitur = Object.values(fitur).filter(Boolean).length;
+  const adaTarik = data.permintaan.some((p) => p.status === "selesai" && p.jenis === "tarik");
+  const SAKELAR: { kunci: keyof FiturTambahan; judul: string; ket: string }[] = [
+    {
+      kunci: "tarikTerakhir",
+      judul: "Rentang Sejak Tarik",
+      ket: adaTarik
+        ? "Tombol rentang grafik mendapat pilihan Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
+        : "Muncul setelah ada penarikan yang selesai.",
+    },
+    {
+      kunci: "titikEkstrem",
+      judul: "Persen dari tertinggi & terendah",
+      ket: "Seberapa jauh nilai sekarang dari titik tertinggi dan terendah di rentang aktif. Setor dan tarik tidak dihitung.",
+    },
+    { kunci: "hargaSol", judul: "Harga SOL", ket: "Harga SOL dan perubahannya sepanjang rentang aktif, di bawah angka grafik." },
+  ];
 
   return (
     <>
@@ -243,6 +264,43 @@ export default function Lainnya() {
                         label="Kurangi animasi"
                       />
                     </div>
+                  </div>
+                </div>
+              </div>
+            </li>
+            <li className="menu-acc">
+              <button
+                type="button"
+                aria-expanded={bukaFitur}
+                aria-controls="panel-fitur"
+                onClick={() => setBukaFitur((v) => !v)}
+              >
+                <span className="ico-dot">
+                  <IconChartLine size={18} aria-hidden="true" />
+                </span>
+                <span className="t">
+                  <span>Fitur tambahan</span>
+                  <small>{jumlahFitur ? `${jumlahFitur} aktif` : "Semua mati"}</small>
+                </span>
+                <IconChevronRight
+                  className="chev acc-chev"
+                  data-open={bukaFitur ? "true" : "false"}
+                  size={18}
+                  aria-hidden="true"
+                />
+              </button>
+              <div id="panel-fitur" className="lg-acc" data-open={bukaFitur ? "true" : "false"}>
+                <div className="lg-acc-in" inert={!bukaFitur}>
+                  <div className="lg-pref-rows">
+                    {SAKELAR.map(({ kunci, judul, ket }) => (
+                      <div key={kunci} className="lg-pref-row" onClick={() => setFitur({ [kunci]: !fitur[kunci] })}>
+                        <div className="t">
+                          <span>{judul}</span>
+                          <small>{ket}</small>
+                        </div>
+                        <GlassSwitch checked={fitur[kunci]} onChange={(v) => setFitur({ [kunci]: v })} label={judul} />
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

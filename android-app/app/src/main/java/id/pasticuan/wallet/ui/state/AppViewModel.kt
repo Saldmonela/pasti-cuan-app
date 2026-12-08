@@ -28,6 +28,7 @@ import id.pasticuan.wallet.domain.model.Anggota
 import id.pasticuan.wallet.domain.model.ArahArus
 import id.pasticuan.wallet.domain.model.ArusOnchain
 import id.pasticuan.wallet.domain.model.DataPool
+import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.Jenis
 import id.pasticuan.wallet.domain.model.LogAudit
 import id.pasticuan.wallet.domain.model.ModeSatuan
@@ -101,6 +102,7 @@ data class AppUiState(
     val modeSatuan: ModeSatuan = ModeSatuan.USD,
     val modeTema: ModeTema = ModeTema.SISTEM,
     val kaca: PengaturanKaca = PengaturanKaca(),
+    val fitur: FiturTambahan = FiturTambahan(),
     val data: DataPool? = null,
     val titik: List<TitikNilai> = emptyList(),
     val resmi: PoolEngine.HasilPool? = null,
@@ -152,7 +154,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         val (savedSatuan, savedTema, savedKaca) = localStore.loadUiPreferences()
-        _state.update { it.copy(modeSatuan = savedSatuan, modeTema = savedTema, kaca = savedKaca) }
+        _state.update { it.copy(modeSatuan = savedSatuan, modeTema = savedTema, kaca = savedKaca, fitur = localStore.loadFiturTambahan()) }
 
         if (repository.isLiveConfigured) {
             mulaiModeLive()
@@ -560,6 +562,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val updated = transform(cur.kaca)
             localStore.saveUiPreferences(cur.modeSatuan, cur.modeTema, updated)
             cur.copy(kaca = updated)
+        }
+    }
+
+    fun updateFitur(transform: (FiturTambahan) -> FiturTambahan) {
+        _state.update { cur ->
+            val updated = transform(cur.fitur)
+            localStore.saveFiturTambahan(updated)
+            cur.copy(fitur = updated)
         }
     }
 

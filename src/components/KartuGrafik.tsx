@@ -1,15 +1,16 @@
 // Kartu nilai + grafik bersama untuk Beranda (US-12) dan Pool (US-08).
 // Urutan: label dan kontrol satuan 3 ikon di kanan atas, angka besar, baris untung/rugi, waktu, chip transaksi,
 // grafik, rentang, lalu isi tambahan (Setor/Tarik). Saat grafik disentuh, angka ikut titik yang disentuh (BR-23).
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { IconCurrencyDollar, IconCurrencySolana, IconRefresh } from "@tabler/icons-react";
 import Chart, { type TitikGrafik } from "./Chart";
 import { Seg } from "./ui";
-import { kumulatif, type Seri } from "@/lib/engine";
-import { arah, bertanda, persenBertanda, tanggal, uang } from "@/lib/format";
+import { kumulatif, perubahanHargaSol, titikAcuan, type Acuan, type Seri, type TitikSeri } from "@/lib/engine";
+import { useFitur } from "@/lib/fitur";
+import { arah, bertanda, jam, persenBertanda, tanggal, tanggalPendek, uang, usd } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { RENTANG, type ModeSatuan, type Rentang, type Satuan } from "@/lib/types";
-import { awalTampil, chipTransaksi, keteranganEstimasi, labelWaktu } from "@/lib/view";
+import { awalTampil, chipTransaksi, keteranganEstimasi, labelRentang, labelWaktu } from "@/lib/view";
 
 const OPSI: { nilai: ModeSatuan; nama: string; ikon: ReactNode }[] = [
   { nilai: "USD", nama: "Tampilkan dalam USD", ikon: <IconCurrencyDollar size={18} aria-hidden="true" /> },
@@ -25,6 +26,27 @@ const OPSI: { nilai: ModeSatuan; nama: string; ikon: ReactNode }[] = [
     ),
   },
 ];
+
+const waktuPendek = (t: TitikSeri) => (t.harian ? tanggalPendek(t.waktu) : `${tanggalPendek(t.waktu)}, ${jam(t.waktu)}`);
+
+/** Satu baris "−4,20% dari tertinggi (3 Des, 14.30)" (US-14 poin 2, BR-25 b). Bandingkan: USD dan SOL tanpa waktu. */
+function BarisAcuan({ jenis, a, sol, titik }: { jenis: "tertinggi" | "terendah"; a: Acuan; sol?: Acuan; titik: TitikSeri }) {
+  if (a.sekarang && (!sol || sol.sekarang)) return <div>Sedang di titik {jenis} rentang ini</div>;
+  if (sol) {
+    return (
+      <div>
+        Dari {jenis} <span className={arah(a.persen, 2)}>{persenBertanda(a.persen)}</span>
+        {" · "}
+        <span className={arah(sol.persen, 2)}>{persenBertanda(sol.persen)} SOL</span>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <span className={arah(a.persen, 2)}>{persenBertanda(a.persen)}</span> dari {jenis} ({waktuPendek(titik)})
+    </div>
+  );
+}
 
 /** Keterangan waktu nilai live; tampil lagi saat jari dilepas dari grafik (BR-23). */
 export function useWaktuLive() {
@@ -105,6 +127,17 @@ export default function KartuGrafik({
   const ru = u === "USD" ? k.ruUsd : k.ruSol;
   const pr = u === "USD" ? k.persenUsd : k.persenSol;
   const chip = p ? chipTransaksi(p, seri.jenis) : [];
+  // Panjang angka terpanjang di rentang: ukuran angka besar tetap saat scrub (NF-13 a, NF-14 b)
+  const nilaiLive = u === "USD" ? live.usd : live.sol;
+  const panjangAngka = tampil.reduce((m, t) => Math.max(m, uang(u === "USD" ? t.usd : t.sol, u).length), uang(nilaiLive, u).length);
+
+  // Fitur tambahan (US-14): titik tertinggi/terendah dari nilai yang dinetralkan dari setor/tarik (BR-25 b), harga SOL
+  const fitur = useFitur();
+  const grafikAda = !kosong && !gagal;
+  const acuan = fitur.titikEkstrem && grafikAda ? titikAcuan(seri, mulai, u) : null;
+  const acuanSol = acuan && bandingkan ? titikAcuan(seri, mulai, "SOL") : null;
+  const idxHarga = i !== null ? mulai + i : seri.titik.length - 1;
+  const hargaSol = fitur.hargaSol && grafikAda ? seri.titik[idxHarga]?.harga : undefined;
 
   const titik: TitikGrafik[] = tampil.map((t, j) => ({
     x: t.ms,
@@ -157,7 +190,9 @@ export default function KartuGrafik({
         </div>
       ) : (
         <div className="big-row">
-          <div className="big">{uang(u === "USD" ? nilaiUsd : nilaiSol, u)}</div>
+          <div className="big" style={{ "--n": panjangAngka } as CSSProperties}>
+            {uang(u === "USD" ? nilaiUsd : nilaiSol, u)}
+          </div>
           {info}
         </div>
       )}
@@ -184,11 +219,25 @@ export default function KartuGrafik({
             {")"}
           </>
         )}
-        {` · ${rentang}`}
+        {` · ${labelRentang(rentang)}`}
       </div>
+      {acuan && (
+        // saat scrub acuannya bukan titik yang disentuh, jadi disembunyikan tanpa menggeser grafik (AC-14-02)
+        <div className="acuan" data-sembunyi={i !== null ? "true" : "false"} aria-hidden={i !== null}>
+          <BarisAcuan jenis="tertinggi" a={acuan.tertinggi} sol={acuanSol?.tertinggi} titik={seri.titik[acuan.tertinggi.idx]} />
+          <BarisAcuan jenis="terendah" a={acuan.terendah} sol={acuanSol?.terendah} titik={seri.titik[acuan.terendah.idx]} />
+        </div>
+      )}
       <div className="stamp" style={{ marginTop: 2 }}>
         {p ? labelWaktu(p) : waktuLive}
       </div>
+      {hargaSol !== undefined && (
+        <div className="stamp harga-sol">
+          Harga SOL {usd(hargaSol)} ·{" "}
+          <span className={arah(perubahanHargaSol(seri, idxHarga), 2)}>{persenBertanda(perubahanHargaSol(seri, idxHarga))}</span>
+          {` · ${labelRentang(rentang)}`}
+        </div>
+      )}
       {chip.length > 0 && (
         <div className="chips">
           {chip.map((c) => (
@@ -219,7 +268,8 @@ export default function KartuGrafik({
           onAktif={pilih}
           persen={bandingkan}
           formatNilai={bandingkan ? persenBertanda : (v) => uang(v, u)}
-          label={`Grafik ${label.toLowerCase()} ${bandingkan ? "dalam persen, USD dan SOL" : `dalam ${u}`}, rentang ${rentang}`}
+          ekstremIdx={acuan ? { hi: acuan.tertinggi.idx - mulai, lo: acuan.terendah.idx - mulai } : undefined}
+          label={`Grafik ${label.toLowerCase()} ${bandingkan ? "dalam persen, USD dan SOL" : `dalam ${u}`}, rentang ${labelRentang(rentang)}`}
         />
       )}
       {!kosong && !gagal && keteranganEstimasi(seri, rentang) && <p className="cap-est">{keteranganEstimasi(seri, rentang)}</p>}
@@ -231,7 +281,7 @@ export default function KartuGrafik({
       )}
       {keterangan}
       <div className="ctl">
-        <Seg label="Rentang" nilai={rentang} opsi={opsi} onChange={onRentang} />
+        <Seg label="Rentang" nilai={rentang} opsi={opsi} onChange={onRentang} labelOpsi={labelRentang} />
       </div>
       {children}
     </section>

@@ -6,6 +6,7 @@ import { IconArrowUpRight, IconCalendar, IconChevronRight, IconPlus } from "@tab
 import KartuGrafik, { useWaktuLive } from "@/components/KartuGrafik";
 import { Avatar, GagalMuat, Memuat, Stamp, StatusBanners } from "@/components/ui";
 import { arah, bertanda, persen, persenBertanda, tanggal, uang, usd } from "@/lib/format";
+import { useFitur } from "@/lib/fitur";
 import { useStore } from "@/lib/store";
 import type { Rentang } from "@/lib/types";
 import { grafikKosong, opsiRentang, WARNA_PORSI } from "@/lib/view";
@@ -15,6 +16,7 @@ export default function Beranda() {
   const { saya, hasil, satuan, mode, setMode, skenario, offline } = s;
   const [rentang, setRentang] = useState<Rentang>("24J");
   const waktuLive = useWaktuLive();
+  const fitur = useFitur();
   if (!saya) return null;
 
   const header = (
@@ -33,8 +35,11 @@ export default function Beranda() {
   const pengelola = saya.peran === "pengelola";
   const belumSetor = skenario === "belumSetor" || (!pos.punyaSetoran && pos.unit === 0);
   const riwayat = hasil.riwayat[saya.id] ?? [];
-  const seri = s.seri(rentang, saya.id);
-  const kosong = grafikKosong(seri, rentang, riwayat.length);
+  // Sejak Tarik hilang bila fiturnya dimatikan: kembali ke 24J (AC-14-02)
+  const opsi = opsiRentang(s.data.permintaan, saya.id, fitur.tarikTerakhir);
+  const r = opsi.includes(rentang) ? rentang : "24J";
+  const seri = s.seri(r, saya.id);
+  const kosong = grafikKosong(seri, r, riwayat.length);
   const sayaMenunggu = s.menunggu.filter((p) => p.anggotaId === saya.id);
   const lainSaya = hasil.posisi.filter((p) => p.unit > 1e-9 || p.id === saya.id).sort((a, b) => b.porsi - a.porsi);
   // Kartu "Dari mana nilai kamu" mengikuti satuan aktif; Bandingkan menampilkan SOL di bawah tiap angka USD.
@@ -77,9 +82,9 @@ export default function Beranda() {
             waktuLive={waktuLive}
             mode={mode}
             onMode={setMode}
-            rentang={rentang}
+            rentang={r}
             onRentang={setRentang}
-            opsi={opsiRentang(s.data.permintaan, saya.id)}
+            opsi={opsi}
             kosong={kosong}
             gagal={skenario === "grafikGagal"}
             onCobaLagi={() => s.setSkenario("normal")}

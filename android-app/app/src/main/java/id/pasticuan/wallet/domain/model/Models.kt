@@ -53,13 +53,28 @@ enum class ModeSatuan(val label: String) {
     fun toSatuan(): Satuan = if (this == SOL) Satuan.SOL else Satuan.USD
 }
 
+/** Label diringkas supaya 5 pilihan muat di layar sempit (OQ-18, NF-14 c). TARIK_TERAKHIR = fitur tambahan (US-14). */
 enum class Rentang(val label: String) {
     JAM_24("24J"),
     HARI_7("7H"),
-    SETORAN_TERAKHIR("Setoran Terakhir"),
+    SETORAN_TERAKHIR("Sejak Setor"),
+    TARIK_TERAKHIR("Sejak Tarik"),
     SEMUA("Semua");
 
     val isPendek: Boolean get() = this == JAM_24 || this == HARI_7
+}
+
+/** Fitur tambahan kartu grafik (US-14): default mati, disimpan di perangkat seperti pengaturan Tampilan. */
+@Serializable
+data class FiturTambahan(
+    /** Rentang "Sejak Tarik" (BR-25 a). */
+    val tarikTerakhir: Boolean = false,
+    /** Persen dari titik tertinggi & terendah (BR-25 b). */
+    val titikEkstrem: Boolean = false,
+    /** Baris harga SOL di kartu grafik. */
+    val hargaSol: Boolean = false
+) {
+    val jumlahAktif: Int get() = listOf(tarikTerakhir, titikEkstrem, hargaSol).count { it }
 }
 
 @Serializable

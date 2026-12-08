@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -48,9 +49,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import id.pasticuan.wallet.domain.engine.PoolEngine
+import id.pasticuan.wallet.domain.model.FiturTambahan
 import id.pasticuan.wallet.domain.model.ModeSatuan
 import id.pasticuan.wallet.domain.model.Rentang
 import id.pasticuan.wallet.domain.model.Satuan
@@ -203,6 +207,29 @@ fun SatuanIkonControl(
     }
 }
 
+/** Satu baris "−4,20% dari tertinggi (3 Des, 14.30)" (US-14 poin 2, BR-25 b). Bandingkan: USD dan SOL tanpa waktu. */
+@Composable
+private fun BarisAcuan(jenis: String, a: PoolEngine.Acuan, sol: PoolEngine.Acuan?, titik: PoolEngine.TitikSeri) {
+    val c = PastiCuanTheme.colors
+    fun warna(x: Double) = if (Formatters.isNegative(x)) c.loss else c.gain
+    val teks = buildAnnotatedString {
+        if (a.sekarang && (sol == null || sol.sekarang)) {
+            withStyle(SpanStyle(color = c.inkMuted)) { append("Sedang di titik $jenis rentang ini") }
+        } else if (sol != null) {
+            withStyle(SpanStyle(color = c.inkMuted)) { append("Dari $jenis ") }
+            withStyle(SpanStyle(color = warna(a.persen))) { append(Formatters.persenBertanda(a.persen)) }
+            withStyle(SpanStyle(color = c.inkMuted)) { append(" · ") }
+            withStyle(SpanStyle(color = warna(sol.persen))) { append("${Formatters.persenBertanda(sol.persen)} SOL") }
+        } else {
+            val tgl = Formatters.tanggal(titik.waktu).substringBeforeLast(" ")
+            val waktu = if (titik.harian) tgl else "$tgl, ${Formatters.jam(titik.waktu)}"
+            withStyle(SpanStyle(color = warna(a.persen))) { append(Formatters.persenBertanda(a.persen)) }
+            withStyle(SpanStyle(color = c.inkMuted)) { append(" dari $jenis ($waktu)") }
+        }
+    }
+    Text(text = teks, style = PastiCuanTheme.typography.caption)
+}
+
 /** Format baris waktu di dalam KartuGrafik (paritas useWaktuLive() di KartuGrafik.tsx baris 30-34). */
 fun kartuWaktuLiveText(hasil: PoolEngine.HasilPool, jamSnapshot: String = "08:00"): String {
     val live = hasil.live
@@ -232,6 +259,8 @@ fun KartuGrafik(
     onCobaLagi: (() -> Unit)? = null,
     infoButton: (@Composable () -> Unit)? = null,
     catatanInfo: (@Composable () -> Unit)? = null,
+    /** Fitur tambahan dari menu Lainnya (US-14). */
+    fitur: FiturTambahan = FiturTambahan(),
     keteranganTambahan: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
@@ -257,6 +286,13 @@ fun KartuGrafik(
     val pr = if (satuanAktif == Satuan.USD) k.persenUsd else k.persenSol
     val chips = if (p != null) PoolEngine.chipTransaksi(p, seri.jenis) else emptyList()
 
+    // Fitur tambahan (US-14): titik tertinggi/terendah dari nilai yang dinetralkan dari setor/tarik (BR-25 b), harga SOL
+    val grafikAda = !gagal && kosongMessage == null
+    val acuan = if (fitur.titikEkstrem && grafikAda) PoolEngine.titikAcuan(seri, mulai, satuanAktif) else null
+    val acuanSol = if (acuan != null && bandingkan) PoolEngine.titikAcuan(seri, mulai, Satuan.SOL) else null
+    val idxHarga = validIdx?.let { mulai + it } ?: seri.titik.lastIndex
+    val hargaSol = if (fitur.hargaSol && grafikAda) seri.titik.getOrNull(idxHarga)?.harga else null
+
     val titikUi = remember(tampil, kumTampil, bandingkan, satuanAktif) {
         tampil.mapIndexed { j, t ->
             TitikGrafikUi(
@@ -274,10 +310,14 @@ fun KartuGrafik(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Label mengalah (turun baris) supaya kontrol satuan tidak terpotong saat font HP diperbesar
             Text(
                 text = label,
                 style = PastiCuanTheme.typography.label,
-                color = c.inkMuted
+                color = c.inkMuted,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             SatuanIkonControl(mode = mode, onModeChange = onModeChange)
         }
@@ -321,12 +361,38 @@ fun KartuGrafik(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = Formatters.uang(if (satuanAktif == Satuan.USD) nilaiUsd else nilaiSol, satuanAktif),
-                    style = PastiCuanTheme.typography.display,
-                    color = c.ink,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                // Angka besar mengecil mengikuti lebar supaya tidak terpotong di tengah angka (NF-14 b).
+                // Ukuran dihitung dari angka terpanjang di rentang, jadi tidak berubah saat scrub (NF-13 a).
+                val teksTerpanjang = remember(tampil, satuanAktif, liveUsd, liveSol) {
+                    val awal = Formatters.uang(if (satuanAktif == Satuan.USD) liveUsd else liveSol, satuanAktif)
+                    tampil.fold(awal) { m, t ->
+                        val s = Formatters.uang(if (satuanAktif == Satuan.USD) t.usd else t.sol, satuanAktif)
+                        if (s.length > m.length) s else m
+                    }
+                }
+                BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
+                    val pengukur = rememberTextMeasurer()
+                    val gaya = PastiCuanTheme.typography.display
+                    val maksPx = constraints.maxWidth
+                    val gayaPas = remember(teksTerpanjang, maksPx, gaya) {
+                        val lebar = pengukur.measure(teksTerpanjang, gaya, maxLines = 1, softWrap = false).size.width
+                        if (maksPx == Constraints.Infinity || lebar <= maksPx) gaya else {
+                            val skala = (maksPx * 0.98f / lebar).coerceAtLeast(0.6f)
+                            gaya.copy(
+                                fontSize = gaya.fontSize * skala,
+                                lineHeight = gaya.lineHeight * skala,
+                                letterSpacing = gaya.letterSpacing * skala
+                            )
+                        }
+                    }
+                    Text(
+                        text = Formatters.uang(if (satuanAktif == Satuan.USD) nilaiUsd else nilaiSol, satuanAktif),
+                        style = gayaPas,
+                        color = c.ink,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
                 infoButton?.invoke()
             }
         }
@@ -369,6 +435,18 @@ fun KartuGrafik(
         }
         Text(text = pnlText, style = PastiCuanTheme.typography.figureSm)
 
+        if (acuan != null) {
+            // Saat scrub acuannya bukan titik yang disentuh: disembunyikan tanpa menggeser grafik (AC-14-02)
+            Column(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .graphicsLayer { alpha = if (p != null) 0f else 1f }
+            ) {
+                BarisAcuan("tertinggi", acuan.tertinggi, acuanSol?.tertinggi, seri.titik[acuan.tertinggi.idx])
+                BarisAcuan("terendah", acuan.terendah, acuanSol?.terendah, seri.titik[acuan.terendah.idx])
+            }
+        }
+
         Spacer(Modifier.height(2.dp))
         val teksWaktu = if (p != null) {
             if (p.harian) Formatters.tanggal(p.waktu) else Formatters.waktu(p.waktu)
@@ -378,6 +456,19 @@ fun KartuGrafik(
             style = PastiCuanTheme.typography.caption,
             color = c.inkMuted
         )
+        if (hargaSol != null) {
+            val ubah = PoolEngine.perubahanHargaSol(seri, idxHarga)
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = c.inkMuted)) { append("Harga SOL ${Formatters.usd(hargaSol)} · ") }
+                    withStyle(SpanStyle(color = if (Formatters.isNegative(ubah)) c.loss else c.gain)) {
+                        append(Formatters.persenBertanda(ubah))
+                    }
+                    withStyle(SpanStyle(color = c.inkMuted)) { append(" · ${rentang.label}") }
+                },
+                style = PastiCuanTheme.typography.caption
+            )
+        }
 
         if (chips.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -454,7 +545,8 @@ fun KartuGrafik(
                 isPersenMode = bandingkan,
                 chartKey = "${seri.jenis}-${rentang.name}-${mode.name}",
                 accessibilityLabel = "Grafik $label rentang ${rentang.label}",
-                formatNilai = { v -> if (bandingkan) Formatters.persenBertanda(v) else Formatters.uang(v, satuanAktif) }
+                formatNilai = { v -> if (bandingkan) Formatters.persenBertanda(v) else Formatters.uang(v, satuanAktif) },
+                ekstremIdx = acuan?.let { (it.tertinggi.idx - mulai) to (it.terendah.idx - mulai) }
             )
         }
 

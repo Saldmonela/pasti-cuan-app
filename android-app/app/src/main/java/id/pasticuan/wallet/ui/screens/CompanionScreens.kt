@@ -110,8 +110,9 @@ fun PoolScreen(
     var rentang by rememberSaveable { mutableStateOf(Rentang.JAM_24) }
     var infoTerbuka by remember { mutableStateOf(false) }
 
-    val opsiRentang = remember(data.permintaan) {
-        PoolEngine.opsiRentang(data.permintaan, null)
+    // Sejak Tarik di Pool memakai penarikan siapa pun (OQ-16)
+    val opsiRentang = remember(data.permintaan, state.fitur.tarikTerakhir) {
+        PoolEngine.opsiRentang(data.permintaan, null, state.fitur.tarikTerakhir)
     }
     LaunchedEffect(opsiRentang) {
         if (rentang !in opsiRentang) rentang = Rentang.JAM_24
@@ -198,6 +199,7 @@ fun PoolScreen(
                 rentang = rentang,
                 opsiRentang = opsiRentang,
                 onRentangChange = { rentang = it },
+                fitur = state.fitur,
                 kosongMessage = kosongMsg,
                 infoButton = if (adaSelisih) {
                     {
@@ -1134,6 +1136,7 @@ fun LainnyaScreen(
         ?: "pengelola"
 
     var bukaTampilan by rememberSaveable { mutableStateOf(false) }
+    var bukaFitur by rememberSaveable { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
 
     val teksTema = when (state.modeTema) {
@@ -1153,6 +1156,12 @@ fun LainnyaScreen(
         animationSpec = if (state.kaca.kurangiAnimasi) tween(0) else tween(220),
         label = "accChev"
     )
+    val chevFitur by animateFloatAsState(
+        targetValue = if (bukaFitur) 90f else 0f,
+        animationSpec = if (state.kaca.kurangiAnimasi) tween(0) else tween(220),
+        label = "accChevFitur"
+    )
+    val adaTarik = data.permintaan.any { it.status == StatusPermintaan.SELESAI && it.jenis == Jenis.TARIK }
 
     LazyColumn(
         modifier = Modifier
@@ -1354,6 +1363,72 @@ fun LainnyaScreen(
                             subjudul = "Penghitung frame per detik untuk uji kelancaran. Gulir layar untuk mengukur.",
                             checked = state.tampilkanFps,
                             onCheckedChange = viewModel::setTampilkanFps
+                        )
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = c.hairline)
+
+                // Accordion Fitur tambahan kartu grafik (US-14), paritas bagian "Fitur tambahan" di lainnya/page.tsx
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { bukaFitur = !bukaFitur }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconDot(PastiCuanIcons.AdjustmentsHorizontal)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Fitur tambahan", style = PastiCuanTheme.typography.title, color = c.ink)
+                        Text(
+                            if (state.fitur.jumlahAktif > 0) "${state.fitur.jumlahAktif} aktif" else "Semua mati",
+                            style = PastiCuanTheme.typography.caption,
+                            color = c.inkMuted
+                        )
+                    }
+                    Icon(
+                        imageVector = PastiCuanIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = c.inkMuted,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(chevFitur)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = bukaFitur,
+                    enter = if (state.kaca.kurangiAnimasi) fadeIn(tween(0)) else expandVertically(tween(220)) + fadeIn(tween(180)),
+                    exit = if (state.kaca.kurangiAnimasi) fadeOut(tween(0)) else shrinkVertically(tween(200)) + fadeOut(tween(150))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 8.dp, bottom = 4.dp)
+                    ) {
+                        HorizontalDivider(color = c.hairline)
+                        PrefSwitchRow(
+                            judul = "Rentang Sejak Tarik",
+                            subjudul = if (adaTarik) {
+                                "Tombol rentang grafik mendapat pilihan Sejak Tarik: untung/rugi dihitung sejak penarikan terakhir. Di Pool memakai penarikan siapa pun."
+                            } else "Muncul setelah ada penarikan yang selesai.",
+                            checked = state.fitur.tarikTerakhir,
+                            onCheckedChange = { v -> viewModel.updateFitur { it.copy(tarikTerakhir = v) } }
+                        )
+                        HorizontalDivider(color = c.hairline)
+                        PrefSwitchRow(
+                            judul = "Persen dari tertinggi & terendah",
+                            subjudul = "Seberapa jauh nilai sekarang dari titik tertinggi dan terendah di rentang aktif. Setor dan tarik tidak dihitung.",
+                            checked = state.fitur.titikEkstrem,
+                            onCheckedChange = { v -> viewModel.updateFitur { it.copy(titikEkstrem = v) } }
+                        )
+                        HorizontalDivider(color = c.hairline)
+                        PrefSwitchRow(
+                            judul = "Harga SOL",
+                            subjudul = "Harga SOL dan perubahannya sepanjang rentang aktif, di bawah angka grafik.",
+                            checked = state.fitur.hargaSol,
+                            onCheckedChange = { v -> viewModel.updateFitur { it.copy(hargaSol = v) } }
                         )
                     }
                 }
