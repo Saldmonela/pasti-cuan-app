@@ -148,6 +148,27 @@ export default function Beranda() {
               <p className="note" style={{ marginTop: 10 }}>
                 Nilai bersih adalah jumlah maksimal yang bisa kamu tarik hari ini, sudah dipotong fee.
               </p>
+              {pos.ditarikUsd > 0.005 && (
+                // BR-27: untung/rugi di atas hanya posisi sekarang; bagian yang sudah ditarik terkunci saat tarik
+                <>
+                  <dl className="kv" style={{ marginTop: 14 }} aria-label="Untung/rugi total sejak awal">
+                    <div>
+                      <dt>Terealisasi saat tarik</dt>
+                      <dd className={arah(pos.untungTerealisasiUsd)}>{bertanda(pos.untungTerealisasiUsd, "USD")}</dd>
+                    </div>
+                    <div>
+                      <dt style={{ fontWeight: 700 }}>Untung/rugi total sejak awal</dt>
+                      <dd className={arah(pos.untungTotalUsd)} style={{ fontWeight: 700 }}>
+                        {bertanda(pos.untungTotalUsd, "USD")}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="note" style={{ marginTop: 10 }}>
+                    Total = untung/rugi posisi sekarang ({bertanda(pos.profitUsd, "USD")}) + yang terkunci saat kamu tarik. Sama
+                    dengan nilai bersih + semua yang sudah ditarik − semua setoran.
+                  </p>
+                </>
+              )}
             </section>
 
             <section className="card" aria-labelledby="porsi">

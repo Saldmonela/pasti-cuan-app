@@ -72,6 +72,12 @@ object PoolEngine {
         val profitUsd: Double,
         val profitSol: Double,
         val roi: Double,
+        /** Total yang sudah ditarik (USD). */
+        val ditarikUsd: Double = 0.0,
+        /** Untung/rugi terkunci saat menarik: W − modal dasar yang ikut keluar, dijumlah (BR-27). */
+        val untungTerealisasiUsd: Double = 0.0,
+        /** Nilai bersih + total ditarik − total disetor = profitUsd + untungTerealisasiUsd (BR-27). */
+        val untungTotalUsd: Double = 0.0,
         val lamaIkutHari: Int,
         val tanggalMulai: String?,
         val punyaSetoran: Boolean
@@ -108,7 +114,9 @@ object PoolEngine {
         val unit: Double,
         val modalUsd: Double,
         val modalSol: Double,
-        val mulai: String?
+        val mulai: String?,
+        val ditarikUsd: Double = 0.0,
+        val terealisasiUsd: Double = 0.0
     )
 
     data class Keadaan(
@@ -211,7 +219,10 @@ object PoolEngine {
         var unit: BigDecimal = ZERO,
         var modalUsd: BigDecimal = ZERO,
         var modalSol: BigDecimal = ZERO,
-        var mulai: String? = null
+        var mulai: String? = null,
+        /** Total ditarik dan untung/rugi terealisasi saat tarik (BR-27). */
+        var ditarikUsd: BigDecimal = ZERO,
+        var terealisasiUsd: BigDecimal = ZERO
     )
 
     private fun feeDari(
@@ -294,7 +305,11 @@ object PoolEngine {
             val keFee = terjual.subtract(keluar, MC).max(ZERO)
             m.unit = m.unit.subtract(terjual, MC)
             val satuKurangF = ONE.subtract(f, MC)
-            m.modalUsd = m.modalUsd.multiply(satuKurangF, MC)
+            // BR-27: modal yang ikut keluar = f x modal; selisihnya dengan W adalah untung/rugi terealisasi
+            val modalSisa = m.modalUsd.multiply(satuKurangF, MC)
+            m.ditarikUsd = m.ditarikUsd.add(w, MC)
+            m.terealisasiUsd = m.terealisasiUsd.add(w.subtract(m.modalUsd.subtract(modalSisa, MC), MC), MC)
+            m.modalUsd = modalSisa
             m.modalSol = m.modalSol.multiply(satuKurangF, MC)
             if (idPengelola != null && !isPengelola) {
                 k[idPengelola]?.let { kp ->
@@ -376,7 +391,9 @@ object PoolEngine {
                     unit = m.unit.toDouble(),
                     modalUsd = m.modalUsd.toDouble(),
                     modalSol = m.modalSol.toDouble(),
-                    mulai = m.mulai
+                    mulai = m.mulai,
+                    ditarikUsd = m.ditarikUsd.toDouble(),
+                    terealisasiUsd = m.terealisasiUsd.toDouble()
                 )
             }
 
@@ -574,6 +591,9 @@ object PoolEngine {
                 profitUsd = profitUsd.toDouble(),
                 profitSol = netSol.subtract(m.modalSol, MC).toDouble(),
                 roi = if (m.modalUsd.compareTo(ZERO) == 0) 0.0 else profitUsd.divide(m.modalUsd, MC).multiply(HUNDRED, MC).toDouble(),
+                ditarikUsd = m.ditarikUsd.toDouble(),
+                untungTerealisasiUsd = m.terealisasiUsd.toDouble(),
+                untungTotalUsd = profitUsd.add(m.terealisasiUsd, MC).toDouble(),
                 lamaIkutHari = if (m.mulai != null && tanggalData != null) Formatters.selisihHari(m.mulai!!, tanggalData) else 0,
                 tanggalMulai = m.mulai,
                 punyaSetoran = m.mulai != null
@@ -583,7 +603,7 @@ object PoolEngine {
     }
 
     private fun kondisiDari(kd: Map<String, KondisiAnggotaSnap>): Map<String, KondisiMutable> =
-        kd.mapValues { (_, x) -> KondisiMutable(D(x.unit), D(x.modalUsd), D(x.modalSol), x.mulai) }
+        kd.mapValues { (_, x) -> KondisiMutable(D(x.unit), D(x.modalUsd), D(x.modalSol), x.mulai, D(x.ditarikUsd), D(x.terealisasiUsd)) }
 
     /** Arus yang dinetralkan: status belum atau dicocokkan. Hadiah/reward, biaya pool, dan bukan arus dibiarkan memengaruhi nilai. */
     private fun dinetralkan(a: ArusOnchain): Boolean =
@@ -825,10 +845,11 @@ object PoolEngine {
         if (r.isEkstrem) seriEkstrem(c, r, anggotaId, u) else susunSeri(c, r, anggotaId, null)
 
     /**
-     * Rentang Dari Puncak / Dari Dasar (BR-25 b), paritas engine.ts: titik tertinggi/terendah dicari dari seluruh data
-     * (grafik Semua) memakai nilai yang dinetralkan dari setor/tarik, lalu grafik dibangun ulang dari titik itu dengan
-     * kerapatan Setoran Terakhir. Titik awal dipindah sekali lagi ke titik ekstrem di grafik yang lebih rapat, supaya
-     * tidak ada titik yang tampil lebih tinggi dari puncak (atau lebih rendah dari dasar).
+     * Rentang Dari Puncak / Dari Dasar (BR-25 b), paritas engine.ts: titik tertinggi/terendah dicari sejak transaksi
+     * selesai terakhir (setor atau tarik; milik saya di Beranda, siapa pun di Pool termasuk transfer onchain yang belum
+     * dicocokkan, OQ-20) memakai nilai yang dinetralkan dari setor/tarik, lalu grafik dimulai dari titik itu, sehingga
+     * tidak memuat lompatan setor/tarik. Tanpa transaksi sesudah data pertama: dicari dari seluruh data (grafik Semua),
+     * lalu titik awal disempurnakan di grafik yang lebih rapat.
      */
     private fun seriEkstrem(c: KonteksSeri, r: Rentang, anggotaId: String?, u: Satuan): Seri {
         fun pilih(s: Seri, dari: Int): Int? {
@@ -838,6 +859,22 @@ object PoolEngine {
         fun potong(s: Seri, i: Int) = s.copy(titik = s.titik.drop(i), awal = 1)
         val semua = susunSeri(c, Rentang.SEMUA, anggotaId, null)
         if (semua.titik.size < 2) return semua
+
+        // Pool: transfer onchain yang dinetralkan (termasuk yang belum dicocokkan) juga membuat lompatan di grafik
+        val arusPool = if (anggotaId != null) emptyList() else
+            c.arus.filter { dinetralkan(it) }.map { Formatters.ms(it.waktu) }.filter { it <= c.sekarang }
+        val tx = (listOfNotNull(
+            transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, Jenis.SETOR)?.first,
+            transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, Jenis.TARIK)?.first
+        ) + arusPool).maxOrNull()
+        if (tx != null && tx > semua.titik[0].ms) {
+            val s = susunSeri(c, r, anggotaId, tx - 1L)
+            // titik pertama yang sudah memuat transaksi itu; titik sebelumnya (nilai sebelum setor/tarik) bukan kandidat
+            val dari = s.titik.indexOfFirst { it.ms >= tx }
+            if (dari < 0) return s.copy(titik = emptyList(), awal = 0)
+            return potong(s, pilih(s, dari) ?: dari)
+        }
+
         val e = pilih(semua, 0)!!
         val t0 = semua.titik[e]
         if (t0.harian) return potong(semua, e)

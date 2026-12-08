@@ -51,6 +51,12 @@ export interface Posisi {
   profitUsd: number;
   profitSol: number;
   roi: number;
+  /** Total yang sudah ditarik (USD). */
+  ditarikUsd: number;
+  /** Untung/rugi yang terkunci saat menarik: W − modal dasar yang ikut keluar, dijumlah (BR-27). */
+  untungTerealisasiUsd: number;
+  /** Nilai bersih + total ditarik − total disetor = profitUsd + untungTerealisasiUsd (BR-27). */
+  untungTotalUsd: number;
   lamaIkutHari: number;
   tanggalMulai: Tanggal | null;
   punyaSetoran: boolean;
@@ -86,7 +92,7 @@ export interface HasilPool {
 export interface Keadaan {
   total: number;
   unitFee: number;
-  anggota: Record<string, { unit: number; modalUsd: number; modalSol: number; mulai: Tanggal | null }>;
+  anggota: Record<string, { unit: number; modalUsd: number; modalSol: number; mulai: Tanggal | null; ditarikUsd: number; terealisasiUsd: number }>;
 }
 
 export interface KeadaanSaat extends Keadaan {
@@ -114,7 +120,12 @@ interface Kondisi {
   modalUsd: Decimal;
   modalSol: Decimal;
   mulai: Tanggal | null;
+  /** Total ditarik dan untung/rugi terealisasi saat tarik (BR-27). */
+  ditarikUsd: Decimal;
+  terealisasiUsd: Decimal;
 }
+
+const kondisiKosong = (): Kondisi => ({ unit: NOL, modalUsd: NOL, modalSol: NOL, mulai: null, ditarikUsd: NOL, terealisasiUsd: NOL });
 
 function feeDari(k: Kondisi, harga1Unit: Decimal, hargaSol: Decimal, set: Pengaturan, pengelola: boolean): Decimal {
   if (pengelola) return NOL; // unit milik pengelola tidak kena fee
@@ -189,7 +200,11 @@ function terapkanTransaksi(
     const keluar = w.div(navSaat);
     const keFee = Decimal.max(0, terjual.sub(keluar));
     m.unit = m.unit.sub(terjual);
-    m.modalUsd = m.modalUsd.mul(D(1).sub(f));
+    // BR-27: modal yang ikut keluar = f x modal; selisihnya dengan W adalah untung/rugi terealisasi
+    const modalSisa = m.modalUsd.mul(D(1).sub(f));
+    m.ditarikUsd = m.ditarikUsd.add(w);
+    m.terealisasiUsd = m.terealisasiUsd.add(w.sub(m.modalUsd.sub(modalSisa)));
+    m.modalUsd = modalSisa;
     m.modalSol = m.modalSol.mul(D(1).sub(f));
     if (idPengelola && !pengelola) {
       k[idPengelola].unit = k[idPengelola].unit.add(keFee);
@@ -214,7 +229,7 @@ export function hitungPool(
   const nama = Object.fromEntries(anggota.map((a) => [a.id, a.nama]));
   const idPengelola = anggota.find((a) => a.peran === "pengelola")?.id ?? null;
   const k: Record<string, Kondisi> = Object.fromEntries(
-    anggota.map((a) => [a.id, { unit: NOL, modalUsd: NOL, modalSol: NOL, mulai: null }]),
+    anggota.map((a) => [a.id, kondisiKosong()]),
   );
   const riwayat: Record<string, TitikSaya[]> = Object.fromEntries(anggota.map((a) => [a.id, []]));
   const riwayatPool: TitikPool[] = [];
@@ -283,7 +298,14 @@ export function hitungPool(
     Object.fromEntries(
       anggota.map((a) => [
         a.id,
-        { unit: k[a.id].unit.toNumber(), modalUsd: k[a.id].modalUsd.toNumber(), modalSol: k[a.id].modalSol.toNumber(), mulai: k[a.id].mulai },
+        {
+          unit: k[a.id].unit.toNumber(),
+          modalUsd: k[a.id].modalUsd.toNumber(),
+          modalSol: k[a.id].modalSol.toNumber(),
+          mulai: k[a.id].mulai,
+          ditarikUsd: k[a.id].ditarikUsd.toNumber(),
+          terealisasiUsd: k[a.id].terealisasiUsd.toNumber(),
+        },
       ]),
     );
 
@@ -434,7 +456,7 @@ function susunPosisi(
 ): { posisi: Posisi[]; feeTerutangTotal: Decimal } {
   let feeTerutangTotal = NOL;
   const posisi: Posisi[] = anggota.map((a) => {
-    const m = k[a.id] ?? { unit: NOL, modalUsd: NOL, modalSol: NOL, mulai: null };
+    const m = k[a.id] ?? kondisiKosong();
     const isP = a.id === idPengelola;
     const gross = m.unit.mul(hargaUnit);
     const fee = feeDari(m, hargaUnit, hargaSol, set, isP);
@@ -458,6 +480,9 @@ function susunPosisi(
       profitUsd: profitUsd.toNumber(),
       profitSol: netSol.sub(m.modalSol).toNumber(),
       roi: m.modalUsd.isZero() ? 0 : profitUsd.div(m.modalUsd).mul(100).toNumber(),
+      ditarikUsd: m.ditarikUsd.toNumber(),
+      untungTerealisasiUsd: m.terealisasiUsd.toNumber(),
+      untungTotalUsd: profitUsd.add(m.terealisasiUsd).toNumber(),
       lamaIkutHari: m.mulai && tanggalData ? selisihHari(m.mulai, tanggalData) : 0,
       tanggalMulai: m.mulai,
       punyaSetoran: !!m.mulai,
@@ -468,7 +493,10 @@ function susunPosisi(
 
 const kondisiDari = (kd: Keadaan): Record<string, Kondisi> =>
   Object.fromEntries(
-    Object.entries(kd.anggota).map(([id, x]) => [id, { unit: D(x.unit), modalUsd: D(x.modalUsd), modalSol: D(x.modalSol), mulai: x.mulai }]),
+    Object.entries(kd.anggota).map(([id, x]) => [
+      id,
+      { unit: D(x.unit), modalUsd: D(x.modalUsd), modalSol: D(x.modalSol), mulai: x.mulai, ditarikUsd: D(x.ditarikUsd), terealisasiUsd: D(x.terealisasiUsd) },
+    ]),
   );
 
 // ---------- nilai live (BR-19) ----------
@@ -661,7 +689,7 @@ function nilaiDi(c: KonteksSeri, ti: TitikNilai, anggotaId: string | null): { us
   const m = kd.anggota[anggotaId];
   if (!m || (!m.mulai && m.unit === 0)) return null;
   const isP = anggotaId === c.h.pengelola.id;
-  const k: Kondisi = { unit: D(m.unit), modalUsd: D(m.modalUsd), modalSol: D(m.modalSol), mulai: m.mulai };
+  const k: Kondisi = { ...kondisiKosong(), unit: D(m.unit), modalUsd: D(m.modalUsd), modalSol: D(m.modalSol), mulai: m.mulai };
   const nav = D(live.nav);
   const net = k.unit.mul(nav).sub(feeDari(k, nav, D(live.harga), c.set, isP));
   return { usd: net.toNumber(), sol: net.div(live.harga).toNumber(), nav: live.nav, snapshot: live.snapshot };
@@ -761,11 +789,12 @@ export function seriRentang(c: KonteksSeri, r: Rentang, anggotaId: string | null
 }
 
 /**
- * Rentang Dari Puncak / Dari Dasar (BR-25 b): titik tertinggi/terendah dicari dari seluruh data (grafik Semua),
- * dari nilai yang dinetralkan dari setor/tarik (NAV untuk pool, untung/rugi kumulatif untuk saya), lalu grafik
- * dibangun ulang mulai dari titik itu dengan kerapatan rentang Setoran Terakhir. Karena grafik Semua memakai kelompok
- * waktu yang lebih kasar, titik awal dipindah sekali lagi ke titik ekstrem di grafik yang lebih rapat, supaya tidak
- * ada titik yang tampil lebih tinggi dari puncak (atau lebih rendah dari dasar).
+ * Rentang Dari Puncak / Dari Dasar (BR-25 b): titik tertinggi/terendah dicari sejak transaksi selesai terakhir
+ * (setor atau tarik; milik saya di Beranda, siapa pun di Pool termasuk transfer onchain yang belum dicocokkan, OQ-20), dari nilai yang dinetralkan dari setor/tarik
+ * (NAV untuk pool, untung/rugi kumulatif untuk saya), lalu grafik dimulai dari titik itu. Karena tidak ada transaksi
+ * sesudahnya, grafik tidak memuat lompatan setor/tarik. Tanpa transaksi sesudah data pertama: dicari dari seluruh data
+ * (grafik Semua), lalu titik awal disempurnakan di grafik yang lebih rapat supaya tidak ada titik yang tampil lebih
+ * tinggi dari puncak (atau lebih rendah dari dasar).
  */
 function seriEkstrem(c: KonteksSeri, r: "Dari Puncak" | "Dari Dasar", anggotaId: string | null, u: Satuan): Seri {
   const pilih = (s: Seri, dari: number) => {
@@ -775,6 +804,22 @@ function seriEkstrem(c: KonteksSeri, r: "Dari Puncak" | "Dari Dasar", anggotaId:
   const potong = (s: Seri, i: number): Seri => ({ ...s, titik: s.titik.slice(i), awal: 1 });
   const semua = susunSeri(c, "Semua", anggotaId, null);
   if (semua.titik.length < 2) return semua;
+
+  // Pool: transfer onchain yang dinetralkan (termasuk yang belum dicocokkan) juga membuat lompatan di grafik
+  const arusPool = anggotaId ? [] : c.arus.filter((a) => dinetralkan(a) && ms(a.waktu) <= c.sekarang).map((a) => ms(a.waktu));
+  const tx = Math.max(
+    transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, "setor")?.ms ?? -Infinity,
+    transaksiTerakhir(c.permintaan, anggotaId, c.set.jamSnapshot, "tarik")?.ms ?? -Infinity,
+    ...arusPool,
+  );
+  if (tx > semua.titik[0].ms) {
+    const s = susunSeri(c, r, anggotaId, tx - 1);
+    // titik pertama yang sudah memuat transaksi itu; titik sebelumnya (nilai sebelum setor/tarik) bukan kandidat
+    const dari = s.titik.findIndex((t) => t.ms >= tx);
+    if (dari < 0) return { ...s, titik: [], awal: 0 };
+    return potong(s, pilih(s, dari) ?? dari);
+  }
+
   const e = pilih(semua, 0)!;
   const t0 = semua.titik[e];
   if (t0.harian) return potong(semua, e);
@@ -1047,7 +1092,7 @@ export function simulasiTarik(h: HasilPool, anggotaId: string, w: number, set: P
   const sisaUnit = unit.sub(terjual);
   const sisaTotal = D(h.pool.totalUnit).sub(keluar);
   const sisaModal = D(p.modalUsd).mul(D(1).sub(f));
-  const k: Kondisi = { unit: sisaUnit, modalUsd: sisaModal, modalSol: D(p.modalSol).mul(D(1).sub(f)), mulai: null };
+  const k: Kondisi = { ...kondisiKosong(), unit: sisaUnit, modalUsd: sisaModal, modalSol: D(p.modalSol).mul(D(1).sub(f)), mulai: null };
   const sisaFee = feeDari(k, harga, D(h.pool.harga), set, isP);
   return {
     unitTerjual: terjual.toNumber(),

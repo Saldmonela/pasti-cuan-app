@@ -6,6 +6,7 @@ import { IconArrowsExchange, IconChartPie, IconDots, IconHome, IconLayoutDashboa
 import { useStore } from "@/lib/store";
 import { catatKunjungan, GagalMuat, Memuat, Toast } from "./ui";
 import ProtoPanel from "./ProtoPanel";
+import YangBaru from "./YangBaru";
 
 // Alur uang yang butuh fokus: tanpa navbar, cukup tombol kembali (DESIGN.md, Navigasi).
 const TANPA_NAV = ["/setor", "/tarik"];
@@ -102,6 +103,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         )}
       </div>
       <Toast />
+      <YangBaru tahan={!tampilNav} />
       <ProtoPanel />
     </div>
   );

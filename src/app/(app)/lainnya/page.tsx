@@ -2,7 +2,7 @@
 // Lainnya: akun, tautan ke log dan kelola, pengaturan tampilan dan fitur tambahan (accordion), arti istilah (Glosarium PRD Section 2), keluar.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   IconBook,
   IconChartLine,
@@ -12,12 +12,15 @@ import {
   IconLogout,
   IconMoonStars,
   IconReceipt,
+  IconSparkles,
 } from "@tabler/icons-react";
 import { GlassSwitch } from "@/components/GlassSwitch";
 import { PageHeader, Seg } from "@/components/ui";
 import { tanggal } from "@/lib/format";
 import { type FiturTambahan, setFitur, useFitur } from "@/lib/fitur";
 import { useKurs } from "@/lib/kurs-klien";
+import { PEMBARUAN } from "@/lib/pembaruan";
+import { adaMintaFitur, layaniMintaFitur, setRiwayat, useMintaFitur } from "@/lib/pembaruan-klien";
 import { useStore } from "@/lib/store";
 import { type ModeTema, useTema } from "@/lib/theme";
 
@@ -49,7 +52,15 @@ export default function Lainnya() {
   const { saya, data, keluar, hasil } = useStore();
   const { mode: modeTema, setMode: setModeTema, kaca, setKaca } = useTema();
   const [bukaTampilan, setBukaTampilan] = useState(false);
-  const [bukaFitur, setBukaFitur] = useState(false);
+  // Datang dari tombol "Lihat fitur" di lembar Yang baru: accordion langsung terbuka (AC-15-01)
+  const [bukaFitur, setBukaFitur] = useState(adaMintaFitur);
+  const minta = useMintaFitur();
+  const [mintaLama, setMintaLama] = useState(minta);
+  if (minta !== mintaLama) {
+    setMintaLama(minta);
+    setBukaFitur(true);
+  }
+  useEffect(() => layaniMintaFitur(), [minta]);
   const fitur = useFitur();
   const kurs = useKurs(fitur.rupiah);
   const router = useRouter();
@@ -331,6 +342,18 @@ export default function Lainnya() {
                   </div>
                 </div>
               </div>
+            </li>
+            <li>
+              <button type="button" onClick={() => setRiwayat(true)}>
+                <span className="ico-dot">
+                  <IconSparkles size={18} aria-hidden="true" />
+                </span>
+                <span className="t">
+                  <span>Yang baru</span>
+                  <small>Pembaruan {tanggal(PEMBARUAN[0].tanggal)}</small>
+                </span>
+                <IconChevronRight className="chev" size={18} aria-hidden="true" />
+              </button>
             </li>
             <li>
               <button

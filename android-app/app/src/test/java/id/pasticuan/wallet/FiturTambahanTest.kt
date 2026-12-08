@@ -9,6 +9,7 @@ import id.pasticuan.wallet.domain.model.Jenis
 import id.pasticuan.wallet.domain.model.Permintaan
 import id.pasticuan.wallet.domain.model.Rentang
 import id.pasticuan.wallet.domain.model.Satuan
+import id.pasticuan.wallet.domain.model.StatusArus
 import id.pasticuan.wallet.domain.model.StatusPermintaan
 import id.pasticuan.wallet.domain.util.Formatters
 import org.junit.Assert.assertEquals
@@ -168,16 +169,21 @@ class FiturTambahanTest {
     @Test
     fun dariPuncakDasarSamaDenganWeb() {
         val c = konteks(SeedData.buatDataAwal(sim))
-        // Hasil engine.ts untuk fixture yang sama (cetak 8 Des 2026): waktu titik awal, jumlah titik, persen akhir
+        // Hasil engine.ts untuk fixture yang sama (aturan OQ-20, cetak 8 Des 2026): waktu titik awal, jumlah titik, persen akhir
         data class Harap(val id: String?, val r: Rentang, val u: Satuan, val n: Int, val awal: String, val persen: Double)
         val harap = listOf(
-            Harap(null, Rentang.DARI_PUNCAK, Satuan.USD, 255, "2026-11-05T00:00", -20.5288),
-            Harap(null, Rentang.DARI_PUNCAK, Satuan.SOL, 10, "2026-11-15T09:00", -1.7195),
-            Harap(null, Rentang.DARI_DASAR, Satuan.USD, 355, "2026-10-17T02:00", 52.8117),
-            Harap(null, Rentang.DARI_DASAR, Satuan.SOL, 356, "2026-10-17T00:00", 123.9830),
-            Harap("salman", Rentang.DARI_PUNCAK, Satuan.USD, 255, "2026-11-05T00:00", -19.2087),
+            Harap(null, Rentang.DARI_PUNCAK, Satuan.USD, 6, "2026-11-15T11:00", -0.4705),
+            Harap(null, Rentang.DARI_PUNCAK, Satuan.SOL, 4, "2026-11-15T12:00", -0.1252),
+            Harap(null, Rentang.DARI_DASAR, Satuan.USD, 1, "2026-11-15T13:03", 0.0000),
+            Harap(null, Rentang.DARI_DASAR, Satuan.SOL, 7, "2026-11-15T10:30", 0.2871),
+            Harap("salman", Rentang.DARI_PUNCAK, Satuan.USD, 204, "2026-11-08T08:00", -18.9565),
+            Harap("salman", Rentang.DARI_PUNCAK, Satuan.SOL, 10, "2026-11-15T09:00", -1.7195),
             Harap("salman", Rentang.DARI_DASAR, Satuan.USD, 16, "2026-11-15T06:00", 3.0595),
-            Harap("salman", Rentang.DARI_DASAR, Satuan.SOL, 356, "2026-10-17T00:00", 20.6115)
+            Harap("salman", Rentang.DARI_DASAR, Satuan.SOL, 78, "2026-11-13T14:00", 4.0216),
+            Harap("faiz", Rentang.DARI_PUNCAK, Satuan.USD, 255, "2026-11-05T00:00", -19.3798),
+            Harap("faiz", Rentang.DARI_PUNCAK, Satuan.SOL, 10, "2026-11-15T09:00", -1.8885),
+            Harap("faiz", Rentang.DARI_DASAR, Satuan.USD, 355, "2026-10-17T02:00", 47.7906),
+            Harap("faiz", Rentang.DARI_DASAR, Satuan.SOL, 356, "2026-10-17T00:00", 116.6234)
         )
         for (h in harap) {
             val s = PoolEngine.seriRentang(c, h.r, h.id, h.u)
@@ -190,17 +196,39 @@ class FiturTambahanTest {
     }
 
     @Test
-    fun dariPuncakTidakAdaTitikLebihTinggi() {
-        val c = konteks(SeedData.buatDataAwal(sim))
-        val semua = PoolEngine.seriRentang(c, Rentang.SEMUA, null)
-        val s = PoolEngine.seriRentang(c, Rentang.DARI_PUNCAK, null)
-        assertEquals(1, s.awal)
-        assertTrue(s.titik[0].nav >= semua.titik.maxOf { it.nav } - 1e-9)
-        assertTrue(s.titik.all { it.nav <= s.titik[0].nav + 1e-9 })
-        val d = PoolEngine.seriRentang(c, Rentang.DARI_DASAR, null)
-        assertTrue(d.titik.all { it.nav >= d.titik[0].nav - 1e-9 })
+    fun puncakDasarSejakTransaksiTerakhirTanpaLompatan() {
+        val d = SeedData.buatDataAwal(sim)
+        val c = konteks(d)
+        // Pool: transfer onchain terakhir (termasuk yang belum dicocokkan); saya: transaksi selesai milik sendiri
+        val arusPool = c.arus.filter { it.status == StatusArus.BELUM || it.status == StatusArus.DICOCOKKAN }.maxOf { Formatters.ms(it.waktu) }
+        for (r in listOf(Rentang.DARI_PUNCAK, Rentang.DARI_DASAR)) {
+            val s = PoolEngine.seriRentang(c, r, null)
+            assertTrue("$r pool", s.titik.isEmpty() || s.titik[0].ms >= arusPool)
+            assertTrue("$r pool lompatan", s.titik.drop(1).all { kotlin.math.abs(it.arusUsd) < 0.005 })
+            val sy = PoolEngine.seriRentang(c, r, "salman")
+            assertTrue("$r saya lompatan", sy.titik.drop(1).all { kotlin.math.abs(it.arusUsd) < 0.005 })
+        }
+        val p = PoolEngine.seriRentang(c, Rentang.DARI_PUNCAK, null)
+        assertTrue(p.titik.all { it.nav <= p.titik[0].nav + 1e-9 })
         // grafik saya: untung/rugi sejak puncak tidak pernah positif
         assertTrue(PoolEngine.kumulatif(PoolEngine.seriRentang(c, Rentang.DARI_PUNCAK, "salman")).all { it.ruUsd <= 1e-9 })
+    }
+
+    @Test
+    fun untungTotalDanTerealisasi() {
+        val d0 = SeedData.buatDataAwal(sim)
+        val sebelum = konteks(d0).h.posisi.first { it.id == "salman" }
+        assertEquals(0.0, sebelum.ditarikUsd, 0.0)
+        assertEquals(sebelum.profitUsd, sebelum.untungTotalUsd, 1e-9)
+
+        val d = d0.copy(permintaan = d0.permintaan + tarik("tk1", "salman", "2026-11-11", 50.0))
+        val p = konteks(d).h.posisi.first { it.id == "salman" }
+        val disetor = d.permintaan.filter { it.anggotaId == "salman" && it.status == StatusPermintaan.SELESAI && it.jenis == Jenis.SETOR }
+            .sumOf { it.jumlahFinalUsd ?: 0.0 }
+        assertEquals(50.0, p.ditarikUsd, 1e-9)
+        assertEquals(p.netUsd + 50.0 - disetor, p.untungTotalUsd, 1e-6)
+        assertEquals(p.profitUsd + p.untungTerealisasiUsd, p.untungTotalUsd, 1e-6)
+        assertEquals(50.0 - (disetor - p.modalUsd), p.untungTerealisasiUsd, 1e-6)
     }
 
     @Test
@@ -226,7 +254,7 @@ class FiturTambahanTest {
         val satu = PoolEngine.Seri("pool", listOf(t(100.0, 1.0)), 1)
         assertEquals("Sedang di titik tertinggi sepanjang data.", PoolEngine.grafikKosong(satu, Rentang.DARI_PUNCAK, 5))
         assertEquals("Sedang di titik terendah sepanjang data.", PoolEngine.grafikKosong(satu, Rentang.DARI_DASAR, 5))
-        val s = PoolEngine.seriRentang(konteks(SeedData.buatDataAwal(sim)), Rentang.DARI_DASAR, null)
+        val s = PoolEngine.seriRentang(konteks(SeedData.buatDataAwal(sim)), Rentang.DARI_DASAR, "faiz")
         assertNull(PoolEngine.grafikKosong(s, Rentang.DARI_DASAR, 5))
         assertEquals("Dasar 17 Okt 2026, 02.00 WIB", PoolEngine.keteranganEkstrem(s, Rentang.DARI_DASAR))
     }

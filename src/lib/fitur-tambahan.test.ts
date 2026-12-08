@@ -183,24 +183,47 @@ describe("rentang Dari Puncak / Dari Dasar (BR-25 b)", () => {
   const c = konteks(dataAwal());
   const eps = 1e-9;
 
-  it("pool: mulai dari NAV tertinggi seluruh data, tidak ada titik yang lebih tinggi", () => {
-    const semua = seriRentang(c, "Semua", null);
+  // waktu setor/tarik terakhir: transfer onchain (pool) atau transaksi selesai milik anggota
+  const arusTerakhir = (id: string | null) =>
+    id
+      ? Math.max(...c.permintaan.filter((p) => p.anggotaId === id && p.status === "selesai").map((p) => ms(p.waktuEfektif ?? `${p.tanggalEfektif}T08:00:00+07:00`)))
+      : Math.max(...c.arus.filter((a) => a.status === "belum" || a.status === "dicocokkan").map((a) => ms(a.waktu)));
+  const tanpaLompatan = (s: Seri) => {
+    for (const t of s.titik.slice(1)) expect(Math.abs(t.arusUsd)).toBeLessThan(0.005);
+  };
+
+  it("pool: puncak dicari sejak transaksi terakhir, grafik tanpa lompatan setor/tarik (OQ-20)", () => {
     const s = seriRentang(c, "Dari Puncak", null);
     expect(s.awal).toBe(1);
     expect(s.titik.length).toBeGreaterThan(1);
+    expect(s.titik[0].ms).toBeGreaterThanOrEqual(arusTerakhir(null));
     const puncak = s.titik[0].nav;
-    expect(puncak).toBeGreaterThanOrEqual(Math.max(...semua.titik.map((t) => t.nav)) - eps);
     for (const t of s.titik) expect(t.nav).toBeLessThanOrEqual(puncak + eps);
+    tanpaLompatan(s);
     // persen rentang = NAV sekarang / NAV puncak − 1
     near(kumulatif(s).at(-1)!.persenUsd, (s.titik.at(-1)!.nav / puncak - 1) * 100, 1e-6);
   });
 
-  it("pool: Dari Dasar mulai dari NAV terendah seluruh data", () => {
-    const semua = seriRentang(c, "Semua", null);
+  it("pool: Dari Dasar juga sejak transaksi terakhir", () => {
     const s = seriRentang(c, "Dari Dasar", null);
-    const dasar = s.titik[0].nav;
-    expect(dasar).toBeLessThanOrEqual(Math.min(...semua.titik.map((t) => t.nav)) + eps);
-    for (const t of s.titik) expect(t.nav).toBeGreaterThanOrEqual(dasar - eps);
+    expect(s.titik[0].ms).toBeGreaterThanOrEqual(arusTerakhir(null));
+    for (const t of s.titik) expect(t.nav).toBeGreaterThanOrEqual(s.titik[0].nav - eps);
+    tanpaLompatan(s);
+  });
+
+  it("saya: puncak tidak jatuh sebelum setor/tarik terakhir milik sendiri", () => {
+    const s = seriRentang(c, "Dari Puncak", "salman");
+    expect(s.titik[0].ms).toBeGreaterThanOrEqual(arusTerakhir("salman"));
+    tanpaLompatan(s);
+  });
+
+  it("tanpa transaksi sesudah data pertama (Faiz): dicari dari seluruh data", () => {
+    const semua = seriRentang(c, "Semua", "faiz");
+    const ru = kumulatif(semua).map((k) => k.ruUsd);
+    const iMax = ru.lastIndexOf(Math.max(...ru));
+    const s = seriRentang(c, "Dari Puncak", "faiz");
+    expect(Math.abs(s.titik[0].ms - semua.titik[iMax].ms)).toBeLessThanOrEqual(6 * 3600_000);
+    for (const k of kumulatif(s)) expect(k.ruUsd).toBeLessThanOrEqual(eps);
   });
 
   it("pool SOL: puncak dicari dari NAV dalam SOL", () => {
@@ -233,5 +256,27 @@ describe("rentang Dari Puncak / Dari Dasar (BR-25 b)", () => {
     expect(keteranganEkstrem(s, "Dari Puncak")).toMatch(/^Puncak \d+ \w+ 2026, \d{2}\.\d{2} WIB$/);
     expect(labelTombolRentang("Dari Puncak")).toBe("Puncak");
     expect(labelRentang("Dari Dasar")).toBe("Dari Dasar");
+  });
+});
+
+describe("untung/rugi total & terealisasi (BR-27)", () => {
+  it("total = nilai bersih + ditarik − disetor = posisi sekarang + terealisasi", () => {
+    const d = dataAwal();
+    const sebelum = konteks(d).h.posisi.find((p) => p.id === "salman")!;
+    expect(sebelum.ditarikUsd).toBe(0);
+    expect(sebelum.untungTerealisasiUsd).toBe(0);
+    near(sebelum.untungTotalUsd, sebelum.profitUsd, 1e-9);
+
+    d.permintaan.push(tarik("tk1", "salman", "2026-11-11", 50));
+    const h = konteks(d).h;
+    const p = h.posisi.find((x) => x.id === "salman")!;
+    const disetor = d.permintaan
+      .filter((x) => x.anggotaId === "salman" && x.status === "selesai" && x.jenis === "setor")
+      .reduce((a, x) => a + x.jumlahFinalUsd!, 0);
+    expect(p.ditarikUsd).toBe(50);
+    near(p.untungTotalUsd, p.netUsd + 50 - disetor, 1e-6);
+    near(p.untungTotalUsd, p.profitUsd + p.untungTerealisasiUsd, 1e-6);
+    // terealisasi = W − modal yang ikut keluar
+    near(p.untungTerealisasiUsd, 50 - (disetor - p.modalUsd), 1e-6);
   });
 });

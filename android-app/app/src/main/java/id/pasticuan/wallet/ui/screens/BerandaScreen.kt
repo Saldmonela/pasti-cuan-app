@@ -336,6 +336,41 @@ fun BerandaScreen(
                         style = PastiCuanTheme.typography.caption,
                         color = c.inkMuted
                     )
+
+                    if (pos.ditarikUsd > 0.005) {
+                        // BR-27: untung/rugi di atas hanya posisi sekarang; bagian yang sudah ditarik terkunci saat tarik
+                        Spacer(Modifier.height(14.dp))
+                        NilaiSatuanRow(
+                            label = { Text("Terealisasi saat tarik", style = PastiCuanTheme.typography.body, color = c.ink) },
+                            teksUsd = Formatters.bertanda(pos.untungTerealisasiUsd, Satuan.USD),
+                            teksSol = Formatters.bertanda(pos.untungTerealisasiUsd, Satuan.USD),
+                            pakaiSol = false,
+                            tampilKedua = false,
+                            warna = if (Formatters.isNegative(pos.untungTerealisasiUsd, 2)) c.loss else c.gain
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        NilaiSatuanRow(
+                            label = {
+                                Text(
+                                    "Untung/rugi total sejak awal",
+                                    style = PastiCuanTheme.typography.body.copy(fontWeight = FontWeight.Bold),
+                                    color = c.ink
+                                )
+                            },
+                            teksUsd = Formatters.bertanda(pos.untungTotalUsd, Satuan.USD),
+                            teksSol = Formatters.bertanda(pos.untungTotalUsd, Satuan.USD),
+                            pakaiSol = false,
+                            tampilKedua = false,
+                            warna = if (Formatters.isNegative(pos.untungTotalUsd, 2)) c.loss else c.gain
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Total = untung/rugi posisi sekarang (${Formatters.bertanda(pos.profitUsd, Satuan.USD)}) + yang terkunci " +
+                                "saat kamu tarik. Sama dengan nilai bersih + semua yang sudah ditarik − semua setoran.",
+                            style = PastiCuanTheme.typography.caption,
+                            color = c.inkMuted
+                        )
+                    }
                 }
             }
 
