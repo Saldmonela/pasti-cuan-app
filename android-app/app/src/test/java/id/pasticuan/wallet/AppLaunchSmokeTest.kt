@@ -1,5 +1,6 @@
 package id.pasticuan.wallet
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +41,26 @@ class AppLaunchSmokeTest {
         composeRule.waitForIdle()
     }
 
+    /**
+     * Lembar "Yang baru" (US-15) muncul sekali per perangkat. SharedPreferences terbawa antar-tes di kelas ini,
+     * jadi tutup hanya bila sedang tampil.
+     */
+    private fun tutupYangBaruJikaAda() {
+        if (composeRule.onAllNodesWithText("Mengerti").fetchSemanticsNodes().isNotEmpty()) klikDiLembar("Mengerti")
+    }
+
+    /** Sentuhan Robolectric tidak sampai ke jendela ModalBottomSheet; pakai aksi klik semantik. */
+    private fun klikDiLembar(teks: String) {
+        composeRule.onNodeWithText(teks).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun mainActivityFullGlassNavigationAndTogglesWorkCleanly() {
         masukKeModePrototypeJikaDiLayarMasuk()
+        tutupYangBaruJikaAda()
 
         // 1. Sub-layar Setor & Tarik (FloatingSubScreenLayout + FloatingBackButton)
         composeRule.onNodeWithText("Setor").performScrollTo().performClick()
@@ -98,9 +117,28 @@ class AppLaunchSmokeTest {
     }
 
     @Test
+    fun yangBaruDibukaDariLainnyaDanLihatFiturMembukaAccordion() {
+        masukKeModePrototypeJikaDiLayarMasuk()
+        tutupYangBaruJikaAda()
+        composeRule.onNodeWithText("Lainnya").performClick()
+        composeRule.waitForIdle()
+        // Riwayat dibuka dari baris "Yang baru" (AC-15-02)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Pembaruan 8 Des 2026"))
+        composeRule.onNodeWithText("Pembaruan 8 Des 2026").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Untung/rugi total sejak awal").assertIsDisplayed()
+        // "Lihat fitur": lembar tertutup dan accordion Fitur tambahan terbuka (AC-15-01)
+        klikDiLembar("Lihat fitur")
+        composeRule.onNodeWithText("Mengerti").assertDoesNotExist()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Rentang Sejak Tarik"))
+        composeRule.onNodeWithText("Rentang Sejak Tarik").assertIsDisplayed()
+    }
+
+    @Test
     @Config(sdk = [31], qualifiers = "w412dp-h915dp-xxhdpi")
     fun mainActivityLaunchesOnApi31BlurFallback() {
         masukKeModePrototypeJikaDiLayarMasuk()
+        tutupYangBaruJikaAda()
         composeRule.onNodeWithText("Pool").performClick()
         composeRule.waitForIdle()
     }

@@ -244,6 +244,9 @@ p { margin: 0; }
 /* ---------- lembar konfirmasi ---------- */
 dialog.sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: var(--col); max-height: 90dvh; background: var(--card-white); color: var(--ink); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: var(--shadow-sheet); }
 dialog.sheet::backdrop { background: rgb(14 15 12 / 0.45); }
+/* Halaman di belakang lembar tidak ikut tergulir: tanpa ini bilah alamat browser HP ikut naik-turun dan lembar melompat. */
+html:has(dialog.sheet[open]) { overflow: hidden; scrollbar-gutter: stable; }
+dialog.sheet { overscroll-behavior: contain; }
 .sheet-in { padding: var(--s-xl) var(--s-xl) calc(var(--s-xl) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--s-lg); }
 .sheet-in h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
 .grip { width: 40px; height: 4px; border-radius: var(--r-pill); background: var(--hairline); margin: -8px auto 0; }

@@ -109,6 +109,13 @@ class LocalAppStore(context: Context) {
         prefs.edit().putString(KEY_FITUR, json.encodeToString(fitur)).apply()
     }
 
+    /** Versi pembaruan terbesar yang sudah dilihat di lembar "Yang baru" (US-15); null bila belum pernah. */
+    fun loadPembaruanDilihat(): Int? = prefs.getInt(KEY_PEMBARUAN, 0).takeIf { it > 0 }
+
+    fun savePembaruanDilihat(versi: Int) {
+        prefs.edit().putInt(KEY_PEMBARUAN, versi).apply()
+    }
+
     fun loadCachedKurs(): Pair<DataKurs, Long>? {
         val raw = prefs.getString(KEY_KURS, null) ?: return null
         val data = runCatching { json.decodeFromString<DataKurs>(raw) }.getOrNull()?.takeIf { it.kurs.isNotEmpty() } ?: return null
@@ -128,5 +135,6 @@ class LocalAppStore(context: Context) {
         private const val KEY_FITUR = "fitur_tambahan_v1"
         private const val KEY_KURS = "kurs_v1"
         private const val KEY_KURS_PADA = "kurs_pada_v1"
+        private const val KEY_PEMBARUAN = "pembaruan_dilihat_v1"
     }
 }

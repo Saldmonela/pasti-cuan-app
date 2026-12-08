@@ -517,6 +517,47 @@ object PastiCuanIcons {
         }
     }
 
+    // Tabler IconSparkles (baris "Yang baru" di Lainnya, US-15)
+    val Sparkles: ImageVector by lazy {
+        strokeIcon("Sparkles") {
+            moveTo(16f, 18f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+            moveToRelative(0f, -12f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+            moveToRelative(-7f, 12f)
+            arcToRelative(6f, 6f, 0f, false, true, 6f, -6f)
+            arcToRelative(6f, 6f, 0f, false, true, -6f, -6f)
+            arcToRelative(6f, 6f, 0f, false, true, -6f, 6f)
+            arcToRelative(6f, 6f, 0f, false, true, 6f, 6f)
+        }
+    }
+
+    // Tabler IconDeviceMobile (poin pembaruan tata letak, US-15)
+    val DeviceMobile: ImageVector by lazy {
+        strokeIcon("DeviceMobile") {
+            moveTo(8f, 3f)
+            horizontalLineTo(16f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, 2f)
+            verticalLineTo(19f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+            horizontalLineTo(8f)
+            arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+            verticalLineTo(5f)
+            arcToRelative(2f, 2f, 0f, false, true, 2f, -2f)
+            close()
+            moveTo(11f, 4f)
+            horizontalLineTo(13f)
+            moveTo(12f, 17f)
+            verticalLineTo(17.01f)
+        }
+    }
+
     // Tabler IconClipboardList (Kelola Permintaan)
     val ClipboardList: ImageVector by lazy {
         strokeIcon("ClipboardList") {

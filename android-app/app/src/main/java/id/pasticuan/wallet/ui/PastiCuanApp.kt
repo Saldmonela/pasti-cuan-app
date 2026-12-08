@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.pasticuan.wallet.BuildConfig
+import id.pasticuan.wallet.domain.engine.PembaruanEngine
 import id.pasticuan.wallet.domain.model.Peran
 import id.pasticuan.wallet.domain.util.Formatters
 import id.pasticuan.wallet.ui.components.ApplyLiquidSheetWindowBlur
@@ -69,6 +70,7 @@ import id.pasticuan.wallet.ui.components.RoleChip
 import id.pasticuan.wallet.ui.components.SimulasiProtoPill
 import id.pasticuan.wallet.ui.components.SkeletonLoadingCards
 import id.pasticuan.wallet.ui.components.TopProgressiveBlur
+import id.pasticuan.wallet.ui.components.YangBaruSheet
 import id.pasticuan.wallet.ui.components.backdrop.backdrops.layerBackdrop
 import id.pasticuan.wallet.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import id.pasticuan.wallet.ui.components.glassSheetContainerColor
@@ -386,6 +388,16 @@ fun PastiCuanApp(
                     FpsMeterOverlay(modifier = Modifier.align(Alignment.TopEnd))
                 }
             }
+        }
+
+        // Lembar "Yang baru" (US-15): muncul sekali per pembaruan, tidak di layar setor/tarik; riwayat dibuka dari Lainnya
+        val poinBaru = PembaruanEngine.pembaruanBaru(PembaruanEngine.PEMBARUAN, state.pembaruanDilihat)
+        if (state.riwayatPembaruanTerbuka || (poinBaru.isNotEmpty() && state.currentRoute.showBottomNav)) {
+            YangBaruSheet(
+                kelompok = PembaruanEngine.kelompokkan(if (state.riwayatPembaruanTerbuka) PembaruanEngine.PEMBARUAN else poinBaru),
+                onTutup = viewModel::tutupPembaruan,
+                onLihatFitur = viewModel::lihatFiturDariPembaruan
+            )
         }
 
         // Lembar Bawah Pemilih Akun / Peran Simulasi (setara ProtoPanel di Web)

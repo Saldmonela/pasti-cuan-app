@@ -22,6 +22,7 @@ import id.pasticuan.wallet.data.remote.SnapshotCreateRequest
 import id.pasticuan.wallet.data.remote.SnapshotPatchRequest
 import id.pasticuan.wallet.data.repository.PastiCuanRepository
 import id.pasticuan.wallet.domain.engine.KursEngine
+import id.pasticuan.wallet.domain.engine.PembaruanEngine
 import id.pasticuan.wallet.domain.engine.OnchainSimulator
 import id.pasticuan.wallet.domain.engine.PoolEngine
 import id.pasticuan.wallet.domain.engine.SeedData
@@ -119,7 +120,13 @@ data class AppUiState(
     val sekarangMs: Long = System.currentTimeMillis(),
     val toastMessage: String? = null,
     val gantiAkunSheetTerbuka: Boolean = false,
-    val tampilkanFps: Boolean = false
+    val tampilkanFps: Boolean = false,
+    /** Versi pembaruan terbesar yang sudah dilihat (US-15); null bila belum pernah. */
+    val pembaruanDilihat: Int? = null,
+    /** Lembar "Yang baru" berisi semua riwayat, dibuka dari Lainnya. */
+    val riwayatPembaruanTerbuka: Boolean = false,
+    /** Lainnya diminta membuka accordion Fitur tambahan (tombol "Lihat fitur"). */
+    val mintaBukaFitur: Boolean = false
 ) {
     val saya: Anggota? get() = data?.anggota?.firstOrNull { it.id == sayaId }
     /** Kurs untuk padanan rupiah di kartu grafik; mode simulasi memakai kurs contoh tanpa server. */
@@ -168,7 +175,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         val (savedSatuan, savedTema, savedKaca) = localStore.loadUiPreferences()
-        _state.update { it.copy(modeSatuan = savedSatuan, modeTema = savedTema, kaca = savedKaca, fitur = localStore.loadFiturTambahan()) }
+        _state.update {
+            it.copy(
+                modeSatuan = savedSatuan,
+                modeTema = savedTema,
+                kaca = savedKaca,
+                fitur = localStore.loadFiturTambahan(),
+                pembaruanDilihat = localStore.loadPembaruanDilihat()
+            )
+        }
         repository.loadCachedKurs()?.let { (kurs, pada) ->
             kursDiambilMs = pada
             _state.update { it.copy(kurs = kurs) }
@@ -621,6 +636,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTampilkanFps(v: Boolean) {
         _state.update { it.copy(tampilkanFps = v) }
+    }
+
+    /** Tutup lembar "Yang baru" dan tandai semua pembaruan sudah dilihat (AC-15-02). */
+    fun tutupPembaruan() {
+        val versi = PembaruanEngine.versiTerbaru(PembaruanEngine.PEMBARUAN)
+        if ((_state.value.pembaruanDilihat ?: 0) < versi) localStore.savePembaruanDilihat(versi)
+        _state.update { it.copy(pembaruanDilihat = maxOf(it.pembaruanDilihat ?: 0, versi), riwayatPembaruanTerbuka = false) }
+    }
+
+    fun bukaRiwayatPembaruan() {
+        _state.update { it.copy(riwayatPembaruanTerbuka = true) }
+    }
+
+    /** Tombol "Lihat fitur": tutup lembar, pindah ke Lainnya dengan accordion Fitur tambahan terbuka. */
+    fun lihatFiturDariPembaruan() {
+        tutupPembaruan()
+        _state.update { it.copy(mintaBukaFitur = true) }
+        navigateTo(AppRoute.LAINNYA, isTab = true)
+    }
+
+    fun layaniMintaBukaFitur() {
+        _state.update { it.copy(mintaBukaFitur = false) }
     }
 
     fun bukaGantiAkun(terbuka: Boolean) {

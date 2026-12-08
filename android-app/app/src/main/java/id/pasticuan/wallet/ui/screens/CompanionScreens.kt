@@ -56,6 +56,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.pasticuan.wallet.BuildConfig
+import id.pasticuan.wallet.domain.engine.PembaruanEngine
 import id.pasticuan.wallet.domain.engine.PoolEngine
 import id.pasticuan.wallet.domain.model.ArahArus
 import id.pasticuan.wallet.domain.model.Jenis
@@ -1139,6 +1140,13 @@ fun LainnyaScreen(
     var bukaTampilan by rememberSaveable { mutableStateOf(false) }
     var bukaFitur by rememberSaveable { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
+    // Datang dari tombol "Lihat fitur" di lembar Yang baru: accordion langsung terbuka (AC-15-01)
+    LaunchedEffect(state.mintaBukaFitur) {
+        if (state.mintaBukaFitur) {
+            bukaFitur = true
+            viewModel.layaniMintaBukaFitur()
+        }
+    }
 
     val teksTema = when (state.modeTema) {
         ModeTema.SISTEM -> "Mengikuti sistem"
@@ -1468,6 +1476,14 @@ fun LainnyaScreen(
                     }
                 }
 
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = c.hairline)
+
+                MenuItemRow(
+                    icon = PastiCuanIcons.Sparkles,
+                    judul = "Yang baru",
+                    subjudul = "Pembaruan ${Formatters.tanggal(PembaruanEngine.PEMBARUAN.first().tanggal)}",
+                    onClick = viewModel::bukaRiwayatPembaruan
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = c.hairline)
 
                 MenuItemRow(
